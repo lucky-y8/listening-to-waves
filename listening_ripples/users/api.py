@@ -1,3 +1,5 @@
+from asyncio import to_thread
+from sqlalchemy.exc import IntegrityError
 from datetime import timedelta
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status, Query
@@ -12,7 +14,7 @@ from listening_ripples.users.schemas import (
 )
 from listening_ripples.users.crud import UserCRUD
 from listening_ripples.users.security import verify_password, create_access_token
-from listening_ripples.users.dependencies import get_db, get_current_active_user
+from listening_ripples.users.dependencies import get_db, get_current_active_user, get_admin
 from listening_ripples.models.users import User
 from listening_ripples.config import settings
 
@@ -26,6 +28,8 @@ async def register_user(
         db: AsyncSession = Depends(get_db)
 ):
     """用户注册"""
+    if not settings.registration_open:
+        raise HTTPException(status_code=403, detail="registration_closed")
     # 检查邮箱是否已存在
     existing_user = await UserCRUD.get_user_by_email(db, email=user.email)
     if existing_user:
@@ -43,9 +47,11 @@ async def register_user(
                 detail="Phone number already registered"
             )
 
-    # 创建用户
-    db_user = await UserCRUD.create_user(db, user)
-    return db_user
+    try:
+        return await UserCRUD.create_user(db, user)
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="duplicate_user") from None
 
 
 @router.post("/login", response_model=Token)
@@ -55,7 +61,7 @@ async def login_user(
 ):
     """用户登录"""
     user = await UserCRUD.get_user_by_email(db, email=user_credentials.email)
-    if not user or not verify_password(user_credentials.password, user.hashed_password):
+    if not user or not await to_thread(verify_password, user_credentials.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -123,7 +129,7 @@ async def get_users(
         skip: int = Query(0, ge=0, description="跳过的记录数"),
         limit: int = Query(100, ge=1, le=1000, description="返回的记录数"),
         active_only: bool = Query(True, description="只返回活跃用户"),
-        current_user: User = Depends(get_current_active_user),
+        current_user: User = Depends(get_admin),
         db: AsyncSession = Depends(get_db)
 ):
     """获取用户列表（需要认证）"""
@@ -134,7 +140,7 @@ async def get_users(
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user_by_id(
         user_id: int,
-        current_user: User = Depends(get_current_active_user),
+        current_user: User = Depends(get_admin),
         db: AsyncSession = Depends(get_db)
 ):
     """根据ID获取用户信息"""
@@ -150,7 +156,7 @@ async def get_user_by_id(
 @router.patch("/{user_id}/deactivate", response_model=UserResponse)
 async def deactivate_user(
         user_id: int,
-        current_user: User = Depends(get_current_active_user),
+        current_user: User = Depends(get_admin),
         db: AsyncSession = Depends(get_db)
 ):
     """停用用户账户"""
@@ -166,7 +172,7 @@ async def deactivate_user(
 @router.patch("/{user_id}/activate", response_model=UserResponse)
 async def activate_user(
         user_id: int,
-        current_user: User = Depends(get_current_active_user),
+        current_user: User = Depends(get_admin),
         db: AsyncSession = Depends(get_db)
 ):
     """激活用户账户"""

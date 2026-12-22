@@ -1,0 +1,10 @@
+<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="crest" gradientUnits="userSpaceOnUse" x1="0" y1="28" x2="40" y2="12">
+      <stop stop-color="#00c6fb"/>
+      <stop offset="1" stop-color="#005bea"/>
+    </linearGradient>
+  </defs>
+  <path d="M3 17v6 M8.7 11v18 M14.4 4v32 M20 10v20 M25.6 6v28 M31.3 12v16 M37 17v6"
+        fill="none" stroke="url(#crest)" stroke-width="4" stroke-linecap="round"/>
+</svg>

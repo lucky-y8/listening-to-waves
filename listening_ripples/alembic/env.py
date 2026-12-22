@@ -3,7 +3,6 @@ import asyncio
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
-from os.path import abspath, dirname
 from alembic import context
 
 # 导入你的配置和模型
@@ -18,18 +17,16 @@ from listening_ripples.extensions.db_extension import Base
 
 # 导入所有模型（确保 Alembic 能检测到）
 from listening_ripples.models.users import User
-# 未来添加更多模型时在这里导入
-# from listening_ripples.models.sentiment import Sentiment
-# from listening_ripples.models.article import Article
+from listening_ripples.models.monitoring import Monitor, Mention, Alert
 
 # Alembic Config 对象
 config = context.config
 
 # 设置数据库连接 URL
-config.set_main_option('sqlalchemy.url', str(settings.SQLALCHEMY_DATABASE_URI))
+config.set_main_option('sqlalchemy.url', settings.SQLALCHEMY_DATABASE_URI.replace("%", "%%"))
 
 # 解释 Python 日志配置文件
-if config.config_file_name is not None:
+if config.config_file_name is not None and "connection" not in config.attributes:
     fileConfig(config.config_file_name)
 
 # 设置 target_metadata 为你的 Base.metadata
@@ -99,7 +96,9 @@ def run_migrations_online() -> None:
 
 
 # 判断运行模式
-if context.is_offline_mode():
+if "connection" in config.attributes:
+    do_run_migrations(config.attributes["connection"])
+elif context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()

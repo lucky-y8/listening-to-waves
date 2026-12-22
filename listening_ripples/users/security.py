@@ -10,7 +10,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     # 将字符串转换为字节流进行比较
     password_bytes = plain_password.encode('utf-8')
     hashed_bytes = hashed_password.encode('utf-8')
-    return bcrypt.checkpw(password_bytes, hashed_bytes)
+    return len(password_bytes) <= 72 and bcrypt.checkpw(password_bytes, hashed_bytes)
 
 
 def get_password_hash(password: str) -> str:

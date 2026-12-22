@@ -1,10 +1,10 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 class UserBase(BaseModel):
     """用户基础模型"""
-    email: str
+    email: EmailStr
     name: Optional[str] = None
     phone_number: Optional[str] = None
     bio: Optional[str] = None
@@ -13,12 +13,24 @@ class UserCreate(UserBase):
     """用户创建模型"""
     password: str = Field(..., min_length=6, description="密码至少6位")
 
+    @field_validator("password")
+    @classmethod
+    def password_length(cls, value: str) -> str:
+        if len(value.encode()) > 72:
+            raise ValueError("password_too_long")
+        return value
+
+
 class UserUpdate(BaseModel):
     """用户更新模型"""
     name: Optional[str] = None
     phone_number: Optional[str] = None
     bio: Optional[str] = None
-    is_active: Optional[bool] = None
+    model_config = ConfigDict(extra="forbid")
+
+
+class AccountState(BaseModel):
+    is_active: bool
 
 class UserLogin(BaseModel):
     """用户登录模型"""
@@ -34,8 +46,7 @@ class UserResponse(UserBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class Token(BaseModel):
     """令牌模型"""

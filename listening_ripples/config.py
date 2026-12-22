@@ -1,121 +1,98 @@
+import os
 import secrets
-import warnings
-from typing import Annotated, Any, Literal
+from pathlib import Path
+from typing import Literal
 
-from pydantic import (
-    AnyUrl,
-    BeforeValidator,
-    EmailStr,
-    HttpUrl,
-    PostgresDsn,
-    computed_field,
-    model_validator,
-)
-from pydantic_core import MultiHostUrl
+from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing_extensions import Self
+from sqlalchemy.engine import URL
 
-
-def parse_cors(v: Any) -> list[str] | str:
-    if isinstance(v, str) and not v.startswith("["):
-        return [i.strip() for i in v.split(",")]
-    elif isinstance(v, list | str):
-        return v
-    raise ValueError(v)
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
-    SERVER_PORT: int = 30000
     model_config = SettingsConfigDict(
-        # Use top level .env file (one level above ./backend/)
-        env_file="../.env",
-        env_ignore_empty=True,
-        extra="ignore",
+        env_file=ROOT / ".env", env_file_encoding="utf-8",
+        env_ignore_empty=True, extra="ignore", hide_input_in_errors=True,
     )
+
+    PROJECT_NAME: str = "Listening to Waves"
+    SERVER_PORT: int = 30011
     API_V1_STR: str = "/api/v1"
-    SECRET_KEY: str = secrets.token_urlsafe(32)
-    # 60 minutes * 24 hours * 8 days = 8 days
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
-    FRONTEND_HOST: str = "http://localhost:5173"
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
-
-    BACKEND_CORS_ORIGINS: Annotated[
-        list[AnyUrl] | str, BeforeValidator(parse_cors)
-    ] = []
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def all_cors_origins(self) -> list[str]:
-        return [str(origin).rstrip("/") for origin in self.BACKEND_CORS_ORIGINS] + [
-            self.FRONTEND_HOST
-        ]
-
-    PROJECT_NAME: str = "listening-to-waves"
+    SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(48), repr=False)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
+    ADMIN_USER_IDS: list[int] = []
+    ALLOW_REGISTRATION: bool | None = None
+    FRONTEND_HOST: str = "http://localhost:5173"
+    BACKEND_CORS_ORIGINS: list[str] = []
     SENTRY_DSN: HttpUrl | None = None
-    POSTGRES_SERVER: str = "127.0.0.1"
+
+    DATABASE_URL: str | None = Field(None, repr=False)
+    POSTGRES_SERVER: str | None = None
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "123456"
+    POSTGRES_PASSWORD: str = Field("", repr=False)
     POSTGRES_DB: str = "listening_ripples"
 
-    @computed_field  # type: ignore[prop-decorator]
+    WAVES_CONFIG_KEY: SecretStr | None = None
+    SCHEDULER_ENABLED: bool = True
+    WAVES_SMTP_HOST: str | None = None
+    WAVES_SMTP_PORT: int = Field(465, ge=1, le=65535)
+    WAVES_SMTP_TLS: Literal["ssl", "starttls"] = "ssl"
+    WAVES_SMTP_USER: str | None = None
+    WAVES_SMTP_PASSWORD: SecretStr | None = None
+    WAVES_SMTP_FROM: str | None = None
+    WAVES_NTFY_URL: HttpUrl = HttpUrl("https://ntfy.sh")
+    WAVES_BARK_URL: HttpUrl = HttpUrl("https://api.day.app")
+    DOUYIN_DEVICE_ID: int | None = Field(None, gt=0, le=2**63 - 1)
+    DOUYIN_CLIENT_TOKEN: SecretStr | None = None
+    DOUYIN_CLIENT_KEY: str | None = None
+    DOUYIN_CLIENT_SECRET: SecretStr | None = None
+    ZHIHU_ACCESS_SECRET: SecretStr | None = None
+    WEIBO_CLI: Path | None = None
+    WEIBO_CLI_TOKEN: SecretStr | None = None
+    WAVES_OLLAMA_URL: HttpUrl = "http://127.0.0.1:11434/api/chat"
+    WAVES_OLLAMA_MODEL: str | None = None
+
     @property
-    def SQLALCHEMY_DATABASE_URI(self) -> MultiHostUrl:
-        return MultiHostUrl.build(
-            scheme="postgresql+psycopg",
-            username=self.POSTGRES_USER,
-            password=self.POSTGRES_PASSWORD,
-            host=self.POSTGRES_SERVER,
-            port=self.POSTGRES_PORT,
-            path=self.POSTGRES_DB,
-        )
+    def registration_open(self) -> bool:
+        if self.ALLOW_REGISTRATION is None:
+            return self.ENVIRONMENT == "local"
+        return self.ALLOW_REGISTRATION
 
-    SMTP_TLS: bool = True
-    SMTP_SSL: bool = False
-    SMTP_PORT: int = 587
-    SMTP_HOST: str | None = None
-    SMTP_USER: str | None = None
-    SMTP_PASSWORD: str | None = None
-    EMAILS_FROM_EMAIL: EmailStr | None = None
-    EMAILS_FROM_NAME: EmailStr | None = None
-
-    @model_validator(mode="after")
-    def _set_default_emails_from(self) -> Self:
-        if not self.EMAILS_FROM_NAME:
-            self.EMAILS_FROM_NAME = self.PROJECT_NAME
-        return self
-
-    EMAIL_RESET_TOKEN_EXPIRE_HOURS: int = 48
-
-    @computed_field  # type: ignore[prop-decorator]
     @property
-    def emails_enabled(self) -> bool:
-        return bool(self.SMTP_HOST and self.EMAILS_FROM_EMAIL)
+    def all_cors_origins(self) -> list[str]:
+        return [s.rstrip("/") for s in self.BACKEND_CORS_ORIGINS + [self.FRONTEND_HOST]]
 
-    EMAIL_TEST_USER: EmailStr = "test@example.com"
-    FIRST_SUPERUSER: EmailStr = "admin@example.com"
-    FIRST_SUPERUSER_PASSWORD: str = "123456"
-
-    def _check_default_secret(self, var_name: str, value: str | None) -> None:
-        if value == "changethis":
-            message = (
-                f'The value of {var_name} is "changethis", '
-                "for security, please change it, at least for deployments."
-            )
-            if self.ENVIRONMENT == "local":
-                warnings.warn(message, stacklevel=1)
+    @property
+    def SQLALCHEMY_DATABASE_URI(self) -> str:
+        if self.DATABASE_URL:
+            return self.DATABASE_URL
+        if not self.POSTGRES_SERVER:
+            # SQLite file locks are unreliable over a Windows-to-WSL UNC share.
+            if os.name == "nt" and ROOT.drive.startswith("\\\\"):
+                directory = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+                path = directory / "listening-to-waves.db"
             else:
-                raise ValueError(message)
+                path = ROOT / "waves.db"
+            return "sqlite+aiosqlite:///" + path.as_posix()
+        return URL.create(
+            "postgresql+psycopg", self.POSTGRES_USER, self.POSTGRES_PASSWORD,
+            self.POSTGRES_SERVER, self.POSTGRES_PORT, self.POSTGRES_DB,
+        ).render_as_string(hide_password=False)
 
     @model_validator(mode="after")
-    def _enforce_non_default_secrets(self) -> Self:
-        self._check_default_secret("SECRET_KEY", self.SECRET_KEY)
-        self._check_default_secret("POSTGRES_PASSWORD", self.POSTGRES_PASSWORD)
-        self._check_default_secret(
-            "FIRST_SUPERUSER_PASSWORD", self.FIRST_SUPERUSER_PASSWORD
-        )
-
+    def validate_deployment(self):
+        for endpoint in (self.WAVES_NTFY_URL, self.WAVES_BARK_URL):
+            if endpoint.scheme != "https" or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
+                raise ValueError("Push server URLs must use HTTPS without credentials, query or fragment")
+        if self.ENVIRONMENT != "local":
+            if "SECRET_KEY" not in self.model_fields_set or len(self.SECRET_KEY) < 32:
+                raise ValueError("Set a persistent SECRET_KEY of at least 32 characters")
+            if not (self.DATABASE_URL or self.POSTGRES_SERVER):
+                raise ValueError("Configure a database before deployment")
         return self
 
 
-settings = Settings()  # type: ignore
+settings = Settings()

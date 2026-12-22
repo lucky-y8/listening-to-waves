@@ -10,7 +10,6 @@ from listening_ripples.users.crud import UserCRUD
 from listening_ripples.config import settings
 
 # 初始化数据库扩展
-print(settings.SQLALCHEMY_DATABASE_URI)
 async_db = AsyncSQLAlchemyExtension(str(settings.SQLALCHEMY_DATABASE_URI))
 
 # JWT安全
@@ -55,3 +54,9 @@ async def get_current_active_user(
             detail="Inactive user"
         )
     return current_user
+
+
+async def get_admin(user: User = Depends(get_current_active_user)) -> User:
+    if user.id not in settings.ADMIN_USER_IDS:
+        raise HTTPException(status_code=403, detail="admin_required")
+    return user
