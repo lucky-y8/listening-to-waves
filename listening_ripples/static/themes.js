@@ -38,6 +38,34 @@ function apply(palette) {
 }
 apply(selected)
 
+// Both the dashboard and the team shadow root inherit these preferences.
+const controlGroups = {
+  controlStyle: ['soft','outline'],
+  controlShape: ['small','standard','round']
+}
+function setControl(group, value, save = true) {
+  const choices = controlGroups[group]
+  if (!choices.includes(value)) value = group === 'controlShape' ? 'standard' : 'soft'
+  document.documentElement.dataset[group] = value
+  if (save) localStorage.setItem('waves.'+group,value)
+  for (const b of panel.querySelectorAll(`[data-control="${group}"]`)) {
+    b.setAttribute('aria-pressed', String(b.value === value))
+  }
+}
+for (const group of Object.keys(controlGroups)) {
+  setControl(group,localStorage.getItem('waves.'+group),false)
+}
+function controlPreferences() {
+  return `<section class="controlPreferences" aria-labelledby="controlHeading">
+    <h4 id="controlHeading">${t('controlHeading')}</h4>
+    ${Object.entries(controlGroups).map(([group,values])=>`
+      <div><span id="${group}">${t(group)}</span><div role="group" aria-labelledby="${group}">
+        ${values.map(value=>`<button type="button" data-control="${group}" value="${value}"
+          aria-pressed="${value===document.documentElement.dataset[group]}">${t('control_'+value)}</button>`).join('')}
+      </div></div>`).join('')}
+  </section>`
+}
+
 export function paletteButton() {
   return `<button type="button" class="plain paletteButton" popovertarget="palettePanel"
     aria-haspopup="dialog" aria-label="${t('themeSettings')}" title="${t('themeSettings')}">
@@ -70,6 +98,7 @@ panel.addEventListener('beforetoggle',event=>{
         aria-label="${t('close')}">${icon('close')}</button>
     </div>
     <div class="paletteList">
+      ${controlPreferences()}
       ${paletteGroup('classicColors',classic)}
       ${paletteGroup('pastelColors',pastels)}
     </div>
@@ -81,8 +110,14 @@ panel.addEventListener('beforetoggle',event=>{
     button.onpointerleave = ()=>apply(selected)
     button.onclick = ()=>choose(palette)
   })
-  panel.querySelector('footer button').onclick = ()=>choose(palettes[0])
+  for (const b of panel.querySelectorAll('[data-control]')) {
+    b.onclick = ()=>setControl(b.dataset.control,b.value)
+  }
+  panel.querySelector('footer button').onclick = ()=>{
+    choose(palettes[0])
+    for (const group of Object.keys(controlGroups)) setControl(group,null)
+  }
 })
 panel.addEventListener('toggle',event=>{
-  if (event.newState==='open') panel.querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'})
+  if (event.newState==='open') panel.querySelector('.paletteList').scrollTop = 0
 })

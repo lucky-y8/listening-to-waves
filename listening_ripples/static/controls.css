@@ -1,0 +1,90 @@
+/* Shared by the original dashboard and the team panel's shadow root.
+   The palette, mode and control preferences are inherited from the page. */
+[hidden] {display:none!important}
+button,input,select,textarea {
+  color:inherit; font:inherit; border:none; background:none; min-width:0;
+  border-radius:var(--control-radius); accent-color:var(--accent);
+}
+button {
+  cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  white-space:nowrap; background:var(--control-fill); color:var(--control-text);
+  padding:0 14px; min-height:37px; font-size:13px; font-weight:500; line-height:1.4;
+  box-shadow:inset 0 0 0 1px var(--control-border);
+  transition:background-color .15s,color .15s,box-shadow .15s,filter .16s,transform .16s;
+}
+button:hover:not(:disabled) {color:var(--accent);background:var(--control-hover)}
+button:active:not(:disabled) {filter:brightness(.93)}
+button:disabled {opacity:.45;cursor:default}
+button.primary {
+  font-weight:600; background:var(--primary); color:var(--on-primary,var(--on-accent));
+  padding-inline:17px;box-shadow:none;
+}
+button.primary:hover:not(:disabled) {
+  background:var(--primary);color:var(--on-primary,var(--on-accent));
+  filter:brightness(.94);transform:translateY(-1px);
+}
+button.primary:active:not(:disabled) {transform:scale(.97)}
+button.plain,button.link,button.danger {
+  background:transparent; padding:0 8px; min-height:34px;box-shadow:none;
+}
+button.plain {color:var(--control-text)}
+a,.link {color:var(--accent); text-decoration:none}
+a:hover {color:var(--text)}
+button.danger,dialog [role=status] {color:var(--red)}
+button.danger:hover:not(:disabled) {color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.picker {justify-content:space-between;text-align:left;font-weight:400;gap:14px;max-width:100%}
+.picker span {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.picker svg {flex:none;color:var(--accent);transition:transform .16s}
+.picker[aria-expanded=true],button.filtered {
+  color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--control-selected);
+}
+.picker[aria-expanded=true] svg {transform:rotate(180deg)}
+.filters {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.filters button {font-size:12px;min-height:32px;padding:0 11px;gap:10px}
+.filters .plain {padding-inline:8px}
+.choices {
+  position:fixed;inset:auto;z-index:30;margin:0;padding:5px;width:max-content;max-width:calc(100vw - 24px);
+  border:1px solid var(--hairline);border-radius:min(15px,calc(var(--control-radius) + 3px));overflow:auto;
+  background:var(--raised);color:var(--text);font:inherit;
+  box-shadow:0 4px 20px rgb(0 10 24 / 16%);scrollbar-width:thin;overscroll-behavior:contain;
+}
+.choices [role=option] {
+  cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:20px;
+  padding:10px 12px;border-radius:var(--control-radius);font-size:13px;overflow-wrap:anywhere;
+  transition:background-color .14s,color .14s;
+}
+.choices svg {flex:none}
+.choices [role=option]:has(img) {justify-content:flex-start;gap:9px}
+.choices img {flex:none}
+.choices [role=option]:has(img) svg {margin-left:auto}
+.choices [aria-selected=true] {color:var(--accent);background:var(--tint);font-weight:600}
+.choices .current {background:var(--control-hover);color:var(--accent)}
+.choices [aria-selected=true].current {box-shadow:inset 0 0 0 1px var(--control-selected)}
+form label {display:block;font-size:13px;color:var(--secondary)}
+form input:not([type=checkbox]),form .picker,form textarea {
+  width:100%;min-height:44px;padding:11px 13px;margin-top:7px;font-size:14px;
+  color:var(--text);background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--control-border);
+}
+form textarea {resize:vertical;border-radius:min(12px,var(--control-radius))}
+form .picker:hover,form input:not([type=checkbox]):hover:not([readonly]),form textarea:hover {background:var(--control-hover)}
+form input:not([type=checkbox]):focus,form textarea:focus,form .picker[aria-expanded=true] {
+  outline:0;background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--accent);
+}
+input::placeholder,textarea::placeholder,input[readonly] {color:var(--muted)}
+input[type=file]::file-selector-button {
+  color:var(--accent);background:var(--tint);border:0;padding:7px 10px;margin-right:10px;
+  border-radius:var(--control-radius);cursor:pointer;
+}
+input[type=number] {appearance:textfield}
+input::-webkit-inner-spin-button {appearance:none}
+@media(max-width:850px) {
+  .filters {gap:5px}
+  .filters button {max-width:40vw;padding-inline:9px;gap:7px}
+}
+@media(max-width:560px) {.filters button {padding-inline:7px;gap:5px}}
+@media(max-width:370px) {.filters button {font-size:11px;gap:3px}}
+@media(prefers-reduced-motion:reduce) {
+  button,.picker svg,.choices [role=option] {transition:none}
+  button.primary:hover:not(:disabled),button.primary:active:not(:disabled) {transform:none}
+}

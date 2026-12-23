@@ -1,14 +1,18 @@
-import {enhanceControls} from './controls.js'
+import {confirmAction,enhanceControls} from './controls.js'
+import {discussion,rowFeedback} from './discussion.js'
 import {preferences} from './preferences.js'
 import {lang, locales, setLang, t} from './i18n.js'
 import {icon, waves, charts} from './graphics.js'
 import {paletteButton} from './themes.js'
+import {feedHeading,rankingNote,rankHeading,rankCell,rankSummary,rankDetails} from './ranking.js'
+import {heatPanel,bindHeatmap,hourLabel,metricName} from './heatmap.js'
+import {bindRegionPanel,regionPanel,regionDetails} from './regions.js'
 
 const doc = document.documentElement
 doc.dataset.theme = localStorage.getItem('waves.theme') === 'dark' ? 'dark' : 'light'
 const $ = id => document.getElementById(id)
 const root = $('root'), modal = $('modal')
-const platforms = ['douyin','zhihu','weibo']
+const platforms = ['douyin','zhihu','weibo','xiaohongshu']
 const periods = [7,14,30,90]
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const brand = () => `<div class="brand">
@@ -25,16 +29,19 @@ const options = (entries,current) => Object.entries(entries).map(([v,label]) =>
 const themeButton = () => doc.dataset.theme==='dark'
   ? btn('theme','light','sun','plain',true) : btn('theme','dark','moon','plain',true)
 const languages = () => `<div class="languages">${icon('globe',16)}<select id="language" aria-label="Language">${options(locales,lang)}</select></div>`
-const badge = s => `<i class="platform ${s}">${{douyin:'♪',zhihu:'知',weibo:'微'}[s]}</i>${t(s)}`
+const badge = s => `<img class="platform" src="/platforms/${s}.png" alt="">${t(s)}`
 const btn = (action, name, symbol, cls='', small=false) =>
   `<button type="button" class="${cls}" data-action="${action}" title="${t(name)}" aria-label="${t(name)}">${symbol?icon(symbol):''}${small?'':t(name)}</button>`
 const primary = () => btn('create','newTask','plus','primary')
 const authToken = () => sessionStorage.getItem('waves.auth')
 const endpoint = '/api/v1/monitors'
 const path = () => endpoint+'/'+current.id
-let user, list, current, data, timer, register = false, registration = false
+let user, list, current, data, timer, register = false, registration = false, invited = false, needsOtp = false
+let teamTarget = {}
+let geoMode, hotFirst=false
 let view='overview', days=7, filters={}, page=0, sequence=0, loading=false, pending=false
 const pageSize=12
+const talk=discussion({api,esc,time,toast,dialog,modal,options,refresh,handle})
 const configPage=preferences({api,btn,esc,options,badge,modal,dialog,toast,refresh})
 modal.addEventListener('close',()=>{if(!modal.open) modal.replaceChildren()})
 
@@ -59,7 +66,8 @@ function logout() {
   user = list = data = current = null
   modal.close()
   reset()
-  register=false
+  register=invited=needsOtp=false
+  teamTarget={}
   auth()
 }
 async function api(url,method='GET',payload,blob=false) {
@@ -71,7 +79,14 @@ async function api(url,method='GET',payload,blob=false) {
   if(!r.ok) {
     if(r.status===401 && token) logout()
     const {detail} = await r.json().catch(()=>({}))
-    if(['busy','source_mismatch','invalid_settings','config_key_missing','config_key_invalid','model_offline','test_cooldown'].includes(detail)) throw Error(detail)
+    if(detail==='mfa_required'&&$('auth')) {
+      needsOtp=true
+      const otp=$('auth')?.elements.code
+      if(otp){otp.parentElement.hidden=false;otp.focus()}
+      throw Error('otp')
+    }
+    if(['login_cooldown','invitation_invalid','existing_account','source_not_approved','watch_limit','item_limit','project_paused','already_linked','mfa_required'].includes(detail))throw Error(detail)
+    if(['busy','source_mismatch','invalid_settings','config_key_missing','config_key_invalid','model_offline','test_cooldown','cloud_unavailable','llm_key_required','embedding_failed','embedding_key_required','embedding_required'].includes(detail)) throw Error(detail)
     if(r.status===422) throw Error('invalid')
     if(url.endsWith('/login')) throw Error('invalidLogin')
     if(url.endsWith('/register')&&[400,409].includes(r.status)) throw Error('duplicate')
@@ -90,20 +105,27 @@ function auth() {
       <form id="auth"><h2>${t(register?'register':'welcome')}</h2><p>${t(register?'registerHint':'loginHint')}</p>
         <label>${t('email')}<input type="email" name="email" autocomplete="username" required placeholder="you@example.com"></label>
         <label>${t('password')}<input type="password" name="password" required minlength="6" autocomplete="${register?'new-password':'current-password'}" placeholder="${register?t('passwordHint'):'••••••••'}"></label>
+        ${invited?`<label>${t('invitation')}<input name="invite" required autocomplete="off"></label>`:''}
+        ${!register?`<label ${needsOtp?'':'hidden'}>${t('otp')}<input type="text" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>`:''}
         <button class="primary">${t(register?'register':'login')}${icon('arrow')}</button>
         ${registration?`<footer>${t(register?'existing':'newUser')}${btn('switch',register?'login':'register',null,'link')}</footer>`:''}
+        ${!register?btn('inviteSignup','join',null,'link'):!registration?btn('switch','login',null,'link'):''}
       </form>
       ${repositoryLink()}
     </section></main>`
   enhanceControls(root)
+  bindHeatmap(root)
 }
 function reset(next='overview') {
+  if(next!=='team'&&location.hash.startsWith('#team/'))history.replaceState(null,'',location.pathname)
   page=0
   filters={}
+  geoMode=undefined
+  if(view!==next) hotFirst=false
   view=next
 }
-function query() {
-  return new URLSearchParams({days,...filters,...(view==='inbox'?{alerts:true}:{})})
+function query(includeOrder=true) {
+  return new URLSearchParams({days,...filters,...(includeOrder&&hotFirst?{sort:hotFirst}:{}),...(view==='inbox'?{alerts:true}:{})})
 }
 async function refresh(id=current?.id, background=false) {
   const seq=++sequence
@@ -134,13 +156,13 @@ function render() {
   document.documentElement.lang=lang
   document.title=t('brand')+' · '+t(view)
   // Avoid replaying the chart entrance on polling, pagination or translation.
-  const chart = view==='overview' && current ? current.id+'?'+query() : ''
+  const chart = view==='overview' && current ? current.id+'?'+query(false) : ''
   const reveal = chart && chart!==root.dataset.chart
   root.dataset.chart = chart
-  const nav = ['overview','inbox','preferences'].map(key=>
-    `<button data-action="${key}" class="${view===key?'selected':''}">${icon(key)}${t(key)}${key==='inbox'&&data?.unread?`<b>${data.unread}</b>`:''}</button>`).join('')
+  const nav = ['overview','inbox','team','preferences'].map(key=>
+    `<button data-action="${key}" class="${view===key?'selected':''}">${icon(key==='team'?'overview':key)}${t(key)}${key==='inbox'&&data?.unread?`<b>${data.unread}</b>`:''}</button>`).join('')
   const monitors=list.monitors.map(m=>
-    `<button class="task ${m.id===current?.id?'chosen':''}" data-action="select" data-id="${m.id}"><i class="dot ${m.enabled&&list.scheduler?'on':''}"></i><span>${esc(m.keyword)}</span>${m.demo?`<small>${t('demo')}</small>`:''}${m.id!==current?.id&&list.unread[m.id]?`<b>${list.unread[m.id]}</b>`:''}</button>`).join('')
+    `<button class="task ${m.id===current?.id?'chosen':''}" data-action="select" data-id="${m.id}"><i class="dot ${m.enabled&&list.scheduler?'on':''}"></i><span>${esc(m.keyword)}</span>${m.id!==current?.id&&list.unread[m.id]?`<b>${list.unread[m.id]}</b>`:''}</button>`).join('')
   root.innerHTML=`<div class="shell">
     <div class="shade" data-action="menu"></div>
     <nav>${brand()}<h5>${t('work')}</h5>${nav}
@@ -151,51 +173,97 @@ function render() {
     </nav>
     <section class="workspace">
       <header><div>${btn('menu','menu','menu','plain menu',true)}<h2>${t(view)}</h2></div>
-        <div class="headerActions">${view!=='preferences'?`<span class="refreshNote">${icon('radio',16)} ${t('autoRefresh')} · 30s</span>`:''}
+        <div class="headerActions">${!['preferences','team'].includes(view)?`<span class="refreshNote">${icon('radio',16)} ${t('autoRefresh')} · 30s</span>`:''}
           ${btn('refresh','refresh','refresh','plain',true)}${paletteButton()}${themeButton()}${languages()}${primary()}</div></header>
-      <main class="content${reveal?' reveal':''}">${view==='preferences'?configPage.page():current?dashboard():`<article class="empty first">${waves()}${icon('radio',44)}<h2>${t('start')}</h2><p>${t('startHint')}</p><div>${primary()}${btn('demo','example','overview')}</div></article>`}</main>
+      <main class="content${reveal?' reveal':''}">${view==='team'?'<div id="teamPanel"></div>':view==='preferences'?configPage.page():current?dashboard():`<article class="empty first">${waves()}${icon('radio',44)}<h2>${t('start')}</h2><p>${t('startHint')}</p><div>${primary()}</div></article>`}</main>
     </section></div>`
   enhanceControls(root)
+  if(view==='overview') bindRegionPanel(root)
+  bindHeatmap(root,data,chart,(stamp,metric)=>handle(()=>hourPosts(stamp,metric)))
+  if(view==='team'){
+    const host=$('teamPanel')
+    import('./enterprise.js').then(({mountTeam})=>{
+      if(!host.isConnected) return
+      mountTeam(host,teamTarget,(project,tab)=>{
+        if(host.isConnected) teamTarget={project,tab}
+      })
+    }).catch(error)
+  }
+}
+function matchedText(item) {
+  const match = item.match
+  if (!match) return esc(item.text.slice(0,250))
+  return esc(match.before)+'<mark class="keywordHit">'+esc(match.hit)+'</mark>'+esc(match.after)
+}
+function analysisLabel(field,item) {
+  const sentiment=field==='sentiment'
+  const id=(item?'detail-':'feed-')+field
+  const title=t(field+'Help')
+  const label=!item?t(field):sentiment
+    ? `<span class="pill ${item.sentiment}">${t(item.sentiment)}</span>`
+    : `<b class="risk${item.risk}">${t('risk'+item.risk)}</b>`
+  const levels=sentiment?['negative','positive','neutral']:[0,1,2,3]
+  return `<span class="analysisLabel">${label}
+    <button type="button" class="analysisInfo" aria-label="${title}" aria-describedby="${id}">${icon('info',16)}</button>
+    <span id="${id}" class="analysisTip" role="tooltip" tabindex="-1" popover="manual" hidden>
+      <strong>${title}</strong>
+      ${item?`<span class="analysisMethod">${t('itemMethod')} · ${esc(t(item.method))}</span>`:''}
+      <span>${t(field+'Rules')}</span>
+      <span class="analysisScale">${levels.map(k=>`
+        <b class="${sentiment?k:'risk'+k}">${t(sentiment?k:'risk'+k)}</b>
+        <span>${t(sentiment?k+'Rule':'riskExample'+k)}</span>`).join('')}</span>
+      <span>${t(sentiment?'sentimentExample':'negationRule')}</span>
+      <span>${t(field+'Model')}</span>
+      ${sentiment?'':`<span class="analysisCutoff">${t('alertCutoff',t('risk'+current.threshold))}</span>`}
+    </span>
+  </span>`
 }
 function dashboard() {
-  const m=current, demo=m.demo
+  const m=current
+  geoMode ||= !data.geography?.region.covered && data.geography?.place.covered ? 'place' : 'region'
   const previous = root.querySelector('.period [aria-pressed=true]')?.dataset.id
   const jump = previous ? periods.indexOf(Number(previous))-periods.indexOf(days) : 0
-  const state=demo?'demoHint':!m.enabled?'manual':list.scheduler?'active':'paused'
+  const state=!m.enabled?'manual':list.scheduler?'active':'paused'
   const running=m.lease_until*1000>Date.now()
   const result=Object.entries(m.results).map(([s,r])=>
-    `<span class="${r.status==='ok'?'':'warn'}">${t(s)} · ${r.status==='ok'?t('added')+' '+r.added+' / '+r.received:t(r.status)}</span>`).join('')
+    `<span class="${r.status==='ok'?'':'warn'}">${t(s)} · ${r.status==='ok'?t('added')+' '+r.added+' / '+r.received+(r.comments_added?' · '+t('sampleSize',r.comments_added):'')+(r.partial?' · '+t('partialFeed'):'')+(r.filtered?' · '+t('filtered',r.filtered):''):t(r.status)}</span>`).join('')
   return `<section class="taskHead">
     <div><h1>${esc(m.keyword)}${btn('edit','edit','edit','plain',true)}</h1>
-      <p><i class="dot ${m.enabled&&list.scheduler?'on':''}"></i>${t(state)} ${demo?'':' · '+(running?t('running'):time(m.last_run)+(m.last_run?' UTC':''))}</p></div>
+      <p><i class="dot ${m.enabled&&list.scheduler?'on':''}"></i>${t(state)} · ${running?t('running'):time(m.last_run)+(m.last_run?' UTC':'')}</p></div>
     ${waves()}
     <div class="tools">
       <div class="period" role="group" aria-label="${t('period')}" style="--jump:${jump}">
         ${periods.map(n=>`<button type="button" data-action="period" data-id="${n}" title="${t('days',n)}" aria-pressed="${days===n}">${t('recent',n)}</button>`).join('')}
       </div>
       ${btn('print','print','print','',true)}${btn('report','report','report')}
-      ${demo?'':btn('import','import','import')+btn('run',running?'running':'run','run','primary')}
+      ${view==='inbox'?btn('schedulePush','pushTitle','timer')+btn('sendNow','sendNow','run','primary'):btn('import','import','import')+btn('run',running?'running':'run','run','primary')}
     </div></section>
-    ${result?`<div class="results">${result}</div>`:''}
-    ${view==='overview'?charts(data,platforms):''}
-    <article class="feed"><div class="panelHead"><h3>${icon(view==='inbox'?'inbox':'radio')}${t(view==='inbox'?'inbox':'feed')} <small>${data.total}</small></h3>
+    <div class="results">${view==='inbox'?btn('reportPlan','aiDaily','model','link'):''}${btn('connectors','connectors',null,'link')}${btn('linkTask',data.team?'manageLink':'teamLink',null,'link')}${data.team?`<span>${esc(data.team.name)} · ${esc(data.team.state)}</span>${btn('teamQueue','teamQueue',null,'link')}`:''}</div>
+    ${result||data.excluded?`<div class="results">${result}${data.excluded?`<span>${t('hiddenOffTopic',data.excluded)}</span>`:''}${Object.values(m.results).some(r=>r.semantic==='unavailable')?`<span class="warn">${t('semanticUnavailable')}</span>`:''}</div>`:''}
+    ${view==='overview'?charts(data,platforms)+regionPanel(data,geoMode,filters[geoMode]):''}
+    ${view==='overview'&&data.hours?heatPanel():''}
+    <article class="feed"><div class="panelHead">${feedHeading(view==='inbox',hotFirst,data.total)}
       <div class="filters">
+        ${filters.event?btn('clear','allEvents',null,'link'):view==='overview'&&(list.semantic||filters.grouped||data.items.some(i=>i.event))?selector('grouped','allPostsView',{true:t('byEvent')}):''}
         ${view==='inbox'?selector('unread','allAlerts',{true:t('unread')}):''}
+        ${selector('risk','allRisks',Object.fromEntries((view==='inbox'?[1,2,3]:[0,1,2,3]).map(n=>[n,t('risk'+n)])))}
         ${selector('source','allSources',Object.fromEntries(platforms.map(k=>[k,t(k)])))}
         ${selector('sentiment','allSentiments',Object.fromEntries(['positive','neutral','negative'].map(k=>[k,t(k)])))}
         ${selector('language','allLang',Object.fromEntries(data.languages.map(k=>[k,locales[k]||k])))}
         ${Object.keys(filters).length?btn('clear','reset','close','plain',true):''}
       </div></div>
+      ${hotFirst==='heat'&&data.total?rankingNote(data):hotFirst?'<div class="rankNote">'+t(hotFirst==='risk'?'riskOrderHint':hotFirst+'Hint')+'</div>':''}
       ${data.items.length?`<div class="columnNames">
-        <span>${t('platform')}</span><span>${t('content')}</span><span>${t('sentiment')}</span>
-        <span>${t('level')}</span><span>${t('collected')} · UTC</span></div>`:''}
+        <span>${t('platform')}</span><span>${t('content')}</span>${rankHeading()}${analysisLabel('sentiment')}
+        ${analysisLabel('level')}<span>${t('collected')} · UTC</span></div>`:''}
       ${data.items.map((item,i)=>`<button class="row" data-action="detail" data-id="${i}">
         <span class="source">${badge(item.source)}</span>
-        <span class="snippet" dir="auto">${esc(item.text.slice(0,250))}</span>
+        <span class="postSummary"><span class="snippet" dir="auto">${data.team?.states?.[item.alert_id]?`<b class="eventCount">${esc(data.team.states[item.alert_id])}</b>`:''}${item.related>1?`<b class="eventCount">${t('related',item.related)}</b>`:''}${matchedText(item)}</span>${hotFirst==='heat'?rankSummary(item):''}${rowFeedback(item,hotFirst)}</span>
+        ${rankCell(item)}
         <span class="pill ${item.sentiment}">${t(item.sentiment)}</span>
         <span class="risk risk${item.risk}">${item.alert_id&&!item.read_at?'<i class="dot"></i>':''}${t('risk'+item.risk)}</span>
         <time>${time(item.collected_at)}</time>${icon('nextPage',15)}</button>`).join('')||
-        `<div class="empty">${icon('inbox',30)}<h3>${t('none')}</h3>${demo||view==='inbox'||Object.keys(filters).length?'':'<p>'+t('connect')+'</p>'}</div>`}
+        `<div class="empty">${icon('inbox',30)}<h3>${t('none')}</h3>${view==='inbox'||Object.keys(filters).length?'':'<p>'+t('connect')+'</p>'}</div>`}
       <footer><small>${t('utc')}<span class="print"> · ${t('pageNote')}</span></small>
        <div><button data-action="prev" aria-label="${t('prev')}" ${page?'':'disabled'}>${icon('prev')}</button>
        ${page+1} / ${Math.max(1,Math.ceil(data.total/pageSize))}
@@ -203,7 +271,7 @@ function dashboard() {
     </article>`
 }
 function selector(name,title,entries) {
-  return `<select aria-label="${t(title)}" data-filter="${name}">${options({'':t(title),...entries},filters[name]||'')}</select>`
+  return `<select aria-label="${t(title)}" data-filter="${name}">${options({'':t(title)},filters[name]||'')}${options(entries,filters[name])}</select>`
 }
 function dialog(name,html) {
   modal.innerHTML=`<div class="panelHead"><h2>${t(name)}</h2>${btn('close','close','close','plain',true)}</div>${html}<div role="status"></div>`
@@ -211,27 +279,91 @@ function dialog(name,html) {
   modal.showModal()
 }
 function edit(m) {
-  if(m?.demo) return dialog('edit',`<p>${t('demoHint')}</p>${btn('delete','delete',null,'danger')}`)
   dialog(m?'edit':'newTask',`<form id="task" data-mode="${m?'edit':'create'}">
     <label>${t('keyword')}<input name="keyword" required maxlength="100" placeholder="${t('keywordHint')}" ${m?'readonly':''} value="${esc(m?.keyword)}"></label>
+    <label class="toggle">${t('exactMatch')}<span class="switch"><input name="exact_match" type="checkbox" role="switch" ${(m?.exact_match??true)?'checked':''}><span></span></span></label>
+    <p>${t('exactHint')}</p>
     <label>${t('sources')}</label>
-    <div class="checks">${platforms.map(k=>`<label><input type="checkbox" name="sources" value="${k}" ${(m?.sources||platforms).includes(k)?'checked':''}><span class="source">${badge(k)}</span>
+    <div class="checks">${platforms.map(k=>`<label><input type="checkbox" name="sources" value="${k}" ${(m?m.sources.includes(k):list.sources[k])?'checked':''}><span class="source">${badge(k)}</span>
       <small>${t(list.sources[k]?'configured':'unconfigured')}</small></label>`).join('')}</div>
     <label>${t('locale')}<select name="locale">${options(locales,m?.locale||lang)}</select></label>
     <label>${t('threshold')}<select name="threshold">${options({1:t('risk1'),2:t('risk2'),3:t('risk3')},m?.threshold||2)}</select></label>
     <label class="toggle">${t('auto')}<span class="switch"><input name="enabled" type="checkbox" role="switch" ${m?.enabled?'checked':''}><span></span></span></label>
     <label>${t('interval')}<input name="interval_minutes" type="number" min="15" max="1440" required value="${m?.interval_minutes||60}"></label>
-    <p>${t('future')} ${list.scheduler?'':t('paused')} ${m?.enabled&&list.scheduler?t('next')+' '+time(m.next_run)+' UTC':''}</p>
+    <p>${t('future')} ${list.scheduler?'':t(list.scheduler_available?'accountPaused':'paused')} ${m?.enabled&&list.scheduler?t('next')+' '+time(m.next_run)+' UTC':''}</p>
     <footer>${m?btn('delete','delete',null,'danger'):''}<button class="primary">${t('save')}</button></footer></form>`)
 }
-function details(i) {
+async function hourPosts(hour,metric,offset=0,source=null) {
+  const params=query()
+  const limit=8
+  params.set('hour',hour)
+  params.set('heat_metric',metric)
+  params.set('offset',offset)
+  params.set('limit',limit)
+  const result=await api(path()+'/overview?'+params)
+  if(source && (!source.isConnected || !modal.open)) return
+  dialog('heatPosts',`<div class="heatPosts">
+    <div class="heatTime">${hourLabel(hour)} UTC · ${metricName(metric)} ${result.total}</div>
+    ${result.items.map(m=>`<div class="heatPost">
+      <div class="source">${badge(m.source)}<small>${time(m.collected_at)} UTC</small>
+        <span class="pill ${m.sentiment}">${t(m.sentiment)}</span>
+        <b class="risk${m.risk}">${t('risk'+m.risk)}</b>
+      </div>
+      <div class="original" dir="auto">${esc(m.text)}</div>
+      ${m.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(m.url)}">${t('link')} ↗</a>`:''}
+    </div>`).join('')||`<p>${t('heatEmpty')}</p>`}
+    ${result.total>limit?`<footer>
+      <button type="button" data-shift="-1" ${offset===0?'disabled':''}>${t('prev')}</button>
+      ${1+offset/limit} / ${Math.ceil(result.total/limit)}
+      <button type="button" data-shift="1" ${offset+limit>=result.total?'disabled':''}>${t('nextPage')}</button>
+    </footer>`:''}
+  </div>`)
+  modal.scrollTop=0
+  for(const b of modal.querySelectorAll('[data-shift]'))
+    b.onclick=()=>handle(()=>hourPosts(hour,metric,offset+limit*Number(b.dataset.shift),b))
+}
+async function details(i) {
   const m=data.items[i]
   dialog('details',`<div class="source">${badge(m.source)} · ${t(m.origin)} · ${esc(m.language)} · ${time(m.published_at||m.collected_at)} UTC</div>
-    <div class="tags"><span class="pill ${m.sentiment}">${t(m.sentiment)}</span><b class="risk${m.risk}">${t('risk'+m.risk)}</b>${t(m.topic)}</div>
-    <h4>${t('summary')} · ${t(m.method)}</h4><p dir="auto">${esc(m.summary)}</p>
+    <div class="tags">${analysisLabel('sentiment',m)}${analysisLabel('level',m)}${t(m.topic)}</div>
+    ${rankDetails(m,time)}
+    ${regionDetails(m)}
+    ${m.match?`<h4>${t('matchedPassage')}</h4><p dir="auto">${matchedText(m)}</p>`:''}
+    ${!m.match||!['rules','fallback'].includes(m.method)?`<h4>${t('summary')} · ${t(m.method)}</h4><p dir="auto">${esc(m.summary)}</p>`:''}
     <h4>${t('original')} ${esc(m.author)}</h4><div class="original" dir="auto">${esc(m.text)}</div>
+    <div class="discussion" aria-live="polite"></div>
+    ${m.duplicate?`<p>${t('nearDuplicate')}</p>`:''}
+    ${m.related>1&&!filters.event?`<button type="button" data-action="related" data-id="${i}" class="link">${t('related',m.related)} ↗</button>`:''}
+    ${m.alert_id&&data.team?`<button data-action="${data.team.cases[m.alert_id]?'teamCase':'shareCase'}" data-id="${m.alert_id}">${data.team.cases[m.alert_id]?t('teamQueue'):t('shareCase')}</button>`:''}
     <footer>${m.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(m.url)}">${t('link')} ↗</a>`:''}
     ${m.alert_id?(m.read_at?t('read'):`<button class="primary" data-action="read" data-id="${m.alert_id}">${t('mark')}</button>`):''}</footer>`)
+  modal.scrollTop=0
+  await talk.read(modal.querySelector('.discussion'),path()+'/posts/'+m.id,m)
+}
+function teamHash(){
+  const [,project,caseId]=location.hash.split('/')
+  teamTarget={project,case:caseId,tab:caseId?'alerts':'home'}
+  reset('team')
+}
+function openTeam(project,caseId,tab='home'){
+  modal.close()
+  teamTarget={project,case:caseId,tab}
+  reset('team')
+  return refresh()
+}
+async function linkTask(){
+  const {projects}=await api('/api/v2/projects')
+  const available=projects.filter(p=>p.active&&['lead','admin'].includes(p.role))
+  dialog(data.team?'manageLink':'teamLink',data.team?`<p>${esc(data.team.name)} · ${esc(data.team.state)}</p>
+    <p>${t('teamUnlinkNotice')}</p>
+    ${btn('teamQueue','teamQueue',null,'primary')}${btn('unlinkTask','teamOff',null,'danger')}`:
+    available.length?`<form id="linkTask">
+    <label>${t('teamProject')}<select name="project_id">${options(Object.fromEntries(available.map(p=>[p.id,p.company+' / '+p.name])))}</select></label>
+    <label>${t('teamGroup')}<input name="team" required maxlength="40" value="值班组"></label>
+    <p>${t('teamLinkNotice')}</p>
+    <label><input type="checkbox" required> ${t('teamConsent')}</label>
+    <button class="primary">${t('teamLink')}</button></form>`:
+    `<p>${t('teamFirst')}</p>${btn('team','team',null,'primary')}`)
 }
 function download(blob,filename) {
   const a=document.createElement('a')
@@ -250,37 +382,85 @@ async function action(key,id) {
       document.querySelector('[data-action=theme]').outerHTML=themeButton()
       return
     }
+    case 'geoMode': {
+      if(geoMode===id) return
+      const previous=filters[geoMode]
+      delete filters[geoMode]
+      geoMode=id
+      if(!previous) return render()
+      page=0
+      break
+    }
+    case 'geoSelect':
+      if(filters[geoMode]!==id) {
+        filters[geoMode]=id
+        page=0
+        break
+      }
+      // Selecting the active region again clears only the geographic filter.
+    case 'geoClear':
+      delete filters[geoMode]
+      page=0
+      break
+    case 'connectors': return talk.center(path())
+    case 'hotFirst': case 'recentFirst': case 'growth': case 'negative': case 'risk':
+      hotFirst=key==='hotFirst'?'heat':key==='recentFirst'?false:key
+      page=0
+      break
     case 'period': days=id; page=0; break
     case 'logout': return logout()
-    case 'switch': register=!register; return auth()
+    case 'inviteSignup': register=invited=true; return auth()
+    case 'switch': invited=false;register=!register; return auth()
+    case 'team': return openTeam(teamTarget.project,undefined,teamTarget.tab)
+    case 'linkTask': return linkTask()
+    case 'teamQueue': return openTeam(data.team?.project_id,undefined,'alerts')
+    case 'teamCase': return openTeam(data.team.project_id,data.team.cases[String(id)],'alerts')
+    case 'shareCase':
+      await api(path()+'/team/alerts/'+id,'POST')
+      modal.close()
+      break
+    case 'unlinkTask':
+      if(!await confirmAction(t('teamConfirmOff')))return
+      await api(path()+'/team','DELETE')
+      modal.close()
+      break
     case 'menu': return document.querySelector('.shell').classList.toggle('open')
     case 'close': return modal.close()
     case 'create': return edit()
     case 'edit': return edit(current)
     case 'detail': return details(id)
     case 'preferences': reset(key); break
-    case 'douyin': case 'zhihu': case 'weibo': return configPage.provider(key)
+    case 'douyin': case 'zhihu': case 'weibo': case 'xiaohongshu': return configPage.provider(key)
+    case 'embedding': return configPage.embedding()
+    case 'testEmbedding': return configPage.testEmbedding()
+    case 'removeEmbedding': return configPage.removeEmbedding()
+    case 'removeModel': return configPage.removeModel()
+    case 'reportPlan': case 'schedulePush': case 'sendNow':
+      await configPage.load()
+      return configPage.push.choose(key,current.id,query(),current.keyword)
     case 'removeKey': return configPage.remove()
     case 'models': return configPage.models()
     case 'testPush': return configPage.push.test()
     case 'deletePush': return configPage.push.remove()
-    case 'demo': {
-      const m=await api(endpoint+'/demo?locale='+lang,'POST')
-      modal.close()
-      reset()
-      return refresh(m.id)
-    }
     case 'import':
       return dialog('import',`<p>${t('importHint')}</p>${btn('template','template','report','link')}
         <form id="upload"><input required type="file" accept=".json,application/json" name="file"><button class="primary">${t('import')}</button></form>`)
     case 'template':
       return download(new Blob([JSON.stringify([{source:current?.sources[0]||'zhihu',
-        external_id:'example-1',text:'Great product! 体验不错。'}],null,2)],{type:'application/json'}),'template.json')
+        external_id:'example-1',region:'广东省',likes:38,comments:8,shares:4,favorites:6,text:(current?.keyword||'')+' Great product! 体验不错。',
+        comment_items:[{external_id:'c1',author:'用户 A',text:'音质很棒',likes:7},
+          {external_id:'c2',parent_id:'c1',text:'我的左耳故障了。',likes:2}]}],null,2)],{type:'application/json'}),'template.json')
     case 'print': return window.print()
     case 'report': return download(await api(path()+'/report.csv?'+query()+'&locale='+lang,'GET',undefined,true),`waves-${current.id}.csv`)
     case 'select': reset(); return refresh(id)
     case 'overview': case 'inbox': reset(key); break
     case 'clear': reset(view); break
+    case 'related':
+      delete filters.grouped
+      filters.event=data.items[id].event
+      modal.close()
+      page=0
+      break
     case 'prev': page--; break
     case 'next': page++; break
     case 'run': await api(path()+'/run','POST'); reset(); break
@@ -290,7 +470,7 @@ async function action(key,id) {
       if(filters.unread&&data.items.length===1) page=Math.max(page-1,0)
       break
     case 'delete':
-      if(!confirm(t('confirmDelete'))) return
+      if(!await confirmAction(t('confirmDelete'))) return
       await api(path(),'DELETE')
       modal.close()
       reset()
@@ -302,13 +482,25 @@ async function submit(form) {
   const fields=new FormData(form)
   if(form.id==='auth') {
     const body=Object.fromEntries(fields)
-    if(register) await api('/api/v1/users/register','POST',body)
+    if(invited){
+      await api('/api/v2/invitations/signup','POST',{email:body.email,password:body.password,code:body.invite})
+      delete body.invite
+    }else if(register) await api('/api/v1/users/register','POST',body)
+    if(!body.code)delete body.code
     const r=await api('/api/v1/users/login','POST',body)
     sessionStorage.setItem('waves.auth',r.access_token)
     user=r.user
+    if(invited||location.hash.startsWith('#team/'))teamHash()
+    invited=needsOtp=false
     return refresh()
   }
-  if(['preferences','credentials'].includes(form.id)) return configPage.submit(form,fields)
+  if(form.id==='linkTask') {
+    await api(path()+'/team','PUT',Object.fromEntries(fields))
+    modal.close()
+    return refresh()
+  }
+  if(['preferences','credentials','embeddingSettings'].includes(form.id)) return configPage.submit(form,fields)
+  if(form.id==='choosePush') return configPage.push.chooseSubmit(form,fields)
   if(form.id==='push') return configPage.push.submit(form,fields)
   let m
   if(form.id==='task') {
@@ -316,7 +508,7 @@ async function submit(form) {
     if(!sources.length) return toast(t('oneSource'))
     const creating=form.dataset.mode==='create'
     m=await api(creating?endpoint:path(),creating?'POST':'PUT',{
-      ...Object.fromEntries(fields),sources,enabled:fields.has('enabled')
+      ...Object.fromEntries(fields),sources,exact_match:fields.has('exact_match'),enabled:fields.has('enabled')
     })
   } else {
     const file=fields.get('file')
@@ -340,7 +532,7 @@ async function handle(fn) {
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-action]')
-  if(b) handle(()=>action(b.dataset.action,Number(b.dataset.id)))
+  if(b) handle(()=>action(b.dataset.action,b.dataset.region??Number(b.dataset.id)))
 })
 document.addEventListener('submit',e=>{
   e.preventDefault()
@@ -375,14 +567,23 @@ document.addEventListener('change',e=>{
   handle(()=>refresh())
 })
 setInterval(()=>{
-  if(user&&list&&view!=='preferences'&&!document.querySelector('.choices,#palettePanel:popover-open')&&!pending&&!loading&&!modal.open&&!document.hidden)
+  if(user&&list&&!['preferences','team'].includes(view)&&!document.querySelector('.choices,.analysisTip:not([hidden]),#palettePanel:popover-open')&&!pending&&!loading&&!modal.open&&!document.hidden)
     refresh(current?.id,true).catch(error)
 },30000)
 
 async function start() {
-  registration=(await api('/health')).registration
+  const health=await api('/health')
+  registration=health.registration
   if(!authToken()) return auth()
+  if(location.hash.startsWith('#team/'))teamHash()
   user=await api('/api/v1/users/me')
   await refresh()
 }
+window.addEventListener('hashchange',()=>{
+  if(user&&location.hash.startsWith('#team/')){
+    modal.close()
+    teamHash()
+    refresh().catch(error)
+  }
+})
 start().catch(e=>{auth();error(e)})
