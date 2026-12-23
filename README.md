@@ -2,34 +2,13 @@
 
 按关键词跟踪抖音、知乎、微博和小红书的讨论，查看动态热度排行、声量趋势、地域分布、时段热度、情感和风险预警。可以把新增预警发到工作群，也可以每天通过邮件接收摘要。
 
-[本地启动](#本地启动) · [创建监控](#创建监控) · [地域分布](#地域分布) · [时段热度](#时段热度) · [动态热度排行](#动态热度排行) · [评论洞察与采集管理](#评论洞察与采集管理) · [项目套餐和用量](#项目套餐和用量) · [数据源与设置](#数据源与设置) · [定时推送](#定时推送) · [团队协作](#团队协作) · [监控与分析](#监控与分析) · [导入授权数据](#导入授权数据) · [部署与维护](#部署与维护)
+[创建监控](#创建监控) · [地域分布](#地域分布) · [时段热度](#时段热度) · [动态热度排行](#动态热度排行) · [评论洞察与采集管理](#评论洞察与采集管理) · [项目套餐和用量](#项目套餐和用量) · [数据源与设置](#数据源与设置) · [定时推送](#定时推送) · [团队协作](#团队协作) · [监控与分析](#监控与分析) · [导入授权数据](#导入授权数据) · [部署与维护](#部署与维护)
 
 ![舆情概览展示近 7 天的提及总量、情感占比、未读预警、声量趋势和平台分布](docs/screenshots/platform-filter.png)
 
 *截图使用隔离环境中的虚构数据和演示账号，推送与模型调用使用模拟服务。新账号没有预置任务或样本。*
 
 每个账号的任务、原文、分析结果和预警相互隔离。看板、报告表头和推送通知支持简体中文、英语和日语，平台内容和作者名保留原文。
-
-## 本地启动
-
-使用 Python 3.11+、SQLite 3.35+。前端由 FastAPI 提供，无需另装 Node。已下载仓库的用户可直接从创建虚拟环境开始。
-
-```bash
-git clone https://github.com/lucky-y8/listening-to-waves.git
-cd listening-to-waves
-python -m venv .venv
-# Linux / WSL
-source .venv/bin/activate
-# Windows PowerShell 改用 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m listening_ripples.main
-```
-
-打开 [本地看板](http://127.0.0.1:30011/) 并创建账号。首次使用请点击「新建监控」，选择数据源或导入获准使用的内容。右上角的语言选择会保存在当前浏览器。
-
-未配置数据库时，本地启动自动运行 SQLite 迁移。默认文件为项目根目录的 `waves.db`。如果从 Windows Python 访问 WSL 或其他 UNC 共享目录，默认改用 `%LOCALAPPDATA%\listening-to-waves.db`，避免共享盘上的文件锁故障。多个工作副本需要隔离时请显式设置 `DATABASE_URL`。WSL 中的 Linux Python 与 Windows Python 使用不同的环境和本地数据库。
-
-本地未设置 `SECRET_KEY` 时，每次重启会生成新的会话密钥，已有账号保留，需要重新登录。若要保持登录，请复制 [.env.example](.env.example) 为根目录的 `.env`，填写固定的随机密钥并重启。勿把密钥写进代码、截图或导入文件。
 
 ## 创建监控
 
@@ -71,9 +50,9 @@ python -m listening_ripples.main
 
 - **发布属地**来自平台明确返回的帖子属地字段，或导入文件中的 `region`。只保存匹配到的省级地区。历史内容缺少属地时保留为「未识别」，不从正文、作者资料或网络地址推测。
 - **提及地区**按原文中的省级地名和部分常见城市名匹配，可能漏掉别称或误识别同名词。每条内容在同一地区只统计一次。例如“广州、深圳与杭州”在广东、浙江各计一次，已识别内容仍为一条。地区合计可能超过总条数。
-- 首次打开时优先显示发布属地。只有正文命中地名时，自动显示提及地区。升级时会在本地为已有记录匹配正文地名。
+- 首次打开时优先显示发布属地。只有正文命中地名时，自动显示提及地区。
 
-地图使用本地矢量数据，无需地图密钥或在线定位。轮廓取自 Maitian MaiLin 的 [China administrative offical.svg](https://commons.wikimedia.org/wiki/File:China_administrative_offical.svg)（[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)），按地区拆分并另绘标签和南海诸岛插图。
+地图使用内置矢量数据，无需地图密钥或在线定位。轮廓取自 Maitian MaiLin 的 [China administrative offical.svg](https://commons.wikimedia.org/wiki/File:China_administrative_offical.svg)（[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)），按地区拆分并另绘标签和南海诸岛插图。
 
 ## 时段热度
 
@@ -110,10 +89,10 @@ python -m listening_ripples.main
 ![两次互动快照和十条模拟评论的样本分析](docs/screenshots/discussion.png)
 
 - **热度飙升**按最近两次取得计数时的可比增量排序。间隔可能不同，计数回落时允许出现负数。只返回新指标时增量显示为缺失，详情展示最近 30 次观测。热度排名仍指累计互动排名。
-- **负面评论**按实际取得的负面条数排序。每条评论独立使用中英日本地规则，最近 500 条提取关键词并按安全、产品、服务、价格等主题归类。反讽、方言和传闻需要人工核实。
+- **负面评论**按实际取得的负面条数排序。系统用中、英、日三种语言的规则逐条分析评论，从最近 500 条中提取关键词，并按安全、产品、服务、价格等主题归类。反讽、方言和传闻需要人工核实。
 - **风险排行**按综合风险、负面评论数排序，正文情感保持独立。综合风险取正文、已采评论、突增信号三者最高值。新到达的负面评论中有近一小时发布的记录，且这一小时的负面评论至少 5 条、达到上个小时的两倍时，记录一次突增，风险至少为 L2。按评论发布时间判断，缺少时间的评论不触发突增。
 - **推送去重**以渠道、推送类型、平台和原文 ID 区分。新增评论使综合风险上升并达到任务阈值时，预警重新标为未读。各升级等级分别去重，仍按渠道的风险筛选投递。正文和评论不会重复计入动态总量。
-- **事件简报**可在详情中按需生成。「采集管理」中的自动简报默认关闭，打开后新预警和风险升级由服务端调度生成，关闭会清除该任务的已存简报。简报使用当前账号模型，提供原文摘要、评论统计和负面主题数，不发送评论正文和昵称。未配置模型或调用失败时，界面显示本地摘录及核实提示。外部调用可能计费。
+- **事件简报**可在详情中按需生成。「采集管理」中的自动简报默认关闭，打开后新预警和风险升级由服务端调度生成，关闭会清除该任务的已存简报。简报使用当前账号模型，提供原文摘要、评论统计和负面主题数，不发送评论正文和昵称。未配置模型或调用失败时，界面显示原文摘录及核实提示。外部调用可能计费。
 
 ### 选择评论来源
 
@@ -131,7 +110,7 @@ python -m listening_ripples.main
 | --- | --- |
 | 抖音关键词视频及评论 | 按[关键词视频管理方案](https://open.douyin.com/platform/resource/docs/ability/search-management/video/)申请，使用已获准关键词、用户 access token 和应用 client token。分别调用[搜索](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-list/keywords-video)、[评论](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-list)与[回复](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-reply-list)。每轮最近最多 5 个视频，各取最多 20 条一级评论、前两条有回复的评论各取最多 20 条回复。与原有设备搜索分开授权，需用获批应用验证。 |
 | 授权数据商 | 运维设置固定 HTTPS 地址 `WAVES_FEED_URL`，个人填写该服务签发的 Bearer token。按下文的统一格式提供动态及评论，支持四个平台。服务地址变化后需要重新保存凭证。 |
-| JSON 和独立脚本 | 适合已有授权导出或自有 Python 采集流程。[导入示例](#导入授权数据)支持一级评论和回复。 |
+| JSON 和导入接口 | 适合已有授权导出或自有采集流程。[导入示例](#导入授权数据)支持一级评论和回复。 |
 
 数据商服务接收 GET 请求，查询参数为 `source`、`keyword`、`limit=10`。返回 `{"items": [...], "has_more": true}`，其中每项与导入 JSON 一致。仅接受同一平台的前 10 条，超过限制时整批拒绝。接口暂不自动翻页，`has_more` 为真时提示部分样本。调用按任务和平台在 UTC 自然月内计数，请求发出前扣减额度。拒绝授权、平台限额和连续三次失败会暂停，核实后重新保存。自定月额度耗尽后等待下月或调整额度。
 
@@ -147,21 +126,21 @@ python -m listening_ripples.main
 
 ## 数据源与设置
 
-登录后，在左侧「团队协作」下方打开「数据源与设置」。新注册和受邀注册的账号均需自行配置数据源、LLM、Embedding 和推送渠道。内容分析初始使用本地规则，定时采集、事件聚类和推送均默认关闭。升级前的已有账号保留原设置和原有的服务端配置使用权限。
+登录后，在左侧「团队协作」下方打开「数据源与设置」。新注册和受邀注册的账号均需自行配置数据源、LLM、Embedding 和推送渠道。内容分析默认使用规则模式，定时采集、事件聚类和推送均默认关闭。升级前的已有账号保留原设置和原有的服务端配置使用权限。
 
-![新账号的设置页，数据源和向量模型待配置，内容分析使用本地规则](docs/screenshots/personal-settings.png)
+![新账号的设置页，数据源和向量模型待配置，内容分析使用规则模式](docs/screenshots/personal-settings.png)
 
 - 在对应平台点「配置」。抖音需要设备 ID 和一组认证信息，知乎填写 Access Secret，小红书填写 Access Token，微博填写官方 CLI 令牌。保存后点「管理」可替换或清除。新账号清除凭证后回到未配置状态。修改从下一次采集或导入生效。
-- 在「内容分析」中选择本地规则、Ollama 或自定义 LLM。使用 Ollama 时，先启动服务端指定的实例，再输入模型名或点击「读取已安装模型」。旧账号还可选择跟随服务端或已配置的 DeepSeek。修改分析方式或定时采集开关后点击该区域的「保存」。
+- 在「内容分析」中选择规则模式、Ollama 或自定义 LLM。使用 Ollama 时，选择服务端提供的模型或输入模型名。旧账号还可选择跟随服务端或已配置的 DeepSeek。修改分析方式或定时采集开关后点击该区域的「保存」。
 - 账号级的定时采集开关可统一暂停采集，保留每个任务原有的定时间隔和启用状态。定时推送按渠道独立启停。服务端关闭调度时，两者均停止运行。
-- 服务器安装时请在根目录 `.env` 单独设置持久的 `WAVES_CONFIG_KEY`。用 `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` 在本机生成一次。凭证以 Fernet 密文存入 `account_settings`，密钥须独立备份并在所有进程间保持一致。丢失密钥需重新填写凭证。缺少此密钥时无法保存个人凭证。
-- 数据库、登录签名密钥、凭证加密密钥、微博程序路径和 Ollama 服务地址由服务端控制。修改服务端环境变量后重启生效。
+- 服务端需配置持久的 `WAVES_CONFIG_KEY` 才能保存个人凭证。凭证使用 Fernet 加密，密钥应独立备份并在所有服务进程间保持一致。丢失密钥后需重新填写凭证。
+- 数据库、登录签名密钥、凭证加密密钥、微博 CLI 和 Ollama 服务地址由服务端控制。修改服务端环境变量后重启生效。
 
 ### 配置个人 LLM
 
 「数据源与设置 → 内容分析 → 自定义 LLM · OpenAI 兼容」中选择服务地址，输入模型 ID 和自己的 API Key 后保存。服务需支持 `POST /chat/completions`、Bearer 鉴权和 JSON 对象输出。管理员可通过 `WAVES_LLM_BASE_URLS` 设置可用的 HTTPS 地址列表，格式见 [.env.example](.env.example)。
 
-个人密钥加密保存，读取设置只返回模型 ID 和服务地址。修改同一服务的模型时可留空沿用原密钥，切换服务地址必须重新填写。移除正在使用的个人密钥后，逐条分析恢复本地规则。团队项目仍按项目授权执行。
+个人密钥加密保存，读取设置只返回模型 ID 和服务地址。修改同一服务的模型时可留空沿用原密钥，切换服务地址必须重新填写。移除正在使用的个人密钥后，系统恢复使用规则模式。团队项目仍按项目授权执行。
 
 <details>
 <summary>查看个人模型设置</summary>
@@ -189,12 +168,12 @@ python -m listening_ripples.main
 
 ### 云端分析和事件聚类
 
-下表的服务端密钥仅供保留原授权的旧账号使用，新账号不会自动继承。团队项目的模型权限由项目单独管理。管理员在本项目根目录的 `.env` 填写所需配置后重启。使用前请确认有权将相应内容发送给服务商，模型和向量请求可能产生费用，使用服务端密钥的账号共享服务端额度。
+下表的服务端密钥仅供保留原授权的旧账号使用，新账号不会自动继承。团队项目的模型权限由项目单独管理。管理员更新服务端配置后需重启服务。使用前请确认有权将相应内容发送给服务商，模型和向量请求可能产生费用，使用服务端密钥的账号共享服务端额度。
 
 | 用途 | 服务端配置 | 账号操作 |
 | --- | --- | --- |
 | [DeepSeek](https://api-docs.deepseek.com/) 分析 | `WAVES_DEEPSEEK_API_KEY`，默认模型 `deepseek-flash`，可设置 `WAVES_DEEPSEEK_MODEL` | 在「内容分析」选择 DeepSeek。每条新记录发送前 5000 个字符，返回原文语言、摘要、情感、话题及风险等级。 |
-| [通义向量](https://help.aliyun.com/en/model-studio/embedding-interfaces-compatible-with-openai) | `WAVES_DASHSCOPE_API_KEY`，默认 `text-embedding-v4`、1024 维 | 打开「跨平台事件聚类」。此开关与分析方式独立，即使使用本地规则，也会将每条新记录的前 2000 个字符发送至通义。 |
+| [通义向量](https://help.aliyun.com/en/model-studio/embedding-interfaces-compatible-with-openai) | `WAVES_DASHSCOPE_API_KEY`，默认 `text-embedding-v4`、1024 维 | 打开「跨平台事件聚类」。此开关与分析方式独立，即使使用规则模式，也会将每条新记录的前 2000 个字符发送至通义。 |
 | AI 日报 | Ollama、个人兼容模型或 DeepSeek | 在预警中心选择「AI 日报」，设置渠道、日期和时间。 |
 
 聚类只比较同一监控任务内向量服务地址、模型和维度均相同的记录。每批最多取近 7 天内最近 200 条历史向量，加上本批已处理的内容。余弦相似度达到 0.86 时归入同一事件，达到 0.97 时标记为高度相似。这是辅助筛选，不能证明两条消息描述的是同一事实。开启后从下次采集或导入开始生效，历史记录不补算，向量服务异常时仍保存原文和预警。
@@ -264,7 +243,7 @@ python -m listening_ripples.main
 | 抖音 | [视频搜索](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/douyin-search-capability/aweme-dy-video-search/) | 申请 `aweme.dy.video_search`，提供有效的 `DOUYIN_DEVICE_ID` 和 `DOUYIN_CLIENT_TOKEN`，或提供设备 ID 与 `DOUYIN_CLIENT_KEY`、`DOUYIN_CLIENT_SECRET`。使用视频标题、接口提供的文本和原始链接。 |
 | 知乎 | [站内搜索](https://developer.zhihu.com/docs?key=zhihu_search) | 设置 `ZHIHU_ACCESS_SECRET`，后端以 Bearer 和秒级时间戳鉴权。按创建时间降序查询问题、回答、文章，保留平台返回的作者和溯源链接。 |
 | 小红书 | [授权范围](https://openaccount.xiaohongshu.com/docs/scope) | 需要提供已获授权的笔记检索服务地址 `XIAOHONGSHU_SEARCH_URL` 和访问令牌 `XIAOHONGSHU_ACCESS_TOKEN`。也可在个人设置填写令牌，或导入授权 JSON。 |
-| 微博 | [开放平台快速入门](https://open.weibo.com/cli/quickstart) · [官方 CLI 命令](https://www.npmjs.com/package/@weibo-ai/weibo-cli) | 开通博文搜索服务。`WEIBO_CLI` 指向官方原生可执行文件绝对路径，Windows 使用 `weibo.exe`。新账号在设置页填写个人 CLI 令牌。保留服务端权限的旧账号还可以使用服务端 CLI 登录或 `WEIBO_CLI_TOKEN`。后端执行 `weibo search statuses/limited --q=关键词 --output json`。 |
+| 微博 | [开放平台快速入门](https://open.weibo.com/cli/quickstart) · [官方 CLI 命令](https://www.npmjs.com/package/@weibo-ai/weibo-cli) | 开通博文搜索服务。服务端通过 `WEIBO_CLI` 指定官方客户端。新账号在设置页填写个人 CLI 令牌。保留服务端权限的旧账号还可以使用服务端 CLI 登录或 `WEIBO_CLI_TOKEN`。后端执行 `weibo search statuses/limited --q=关键词 --output json`。 |
 
 **小红书检索适配协议**由本项目定义。请将已有授权数据服务映射到以下格式。服务端向配置的 HTTPS 地址发送 GET 请求，查询参数为 `keyword` 和 `limit=10`，请求头为 `Authorization: Bearer <token>`。返回 `items` 或 `data.items`，每条记录提供稳定的 `id` 或 `note_id`，以及 `title`、`desc` 或 `text`。可选字段为 `author`、`url`、`published_at`（Unix 秒或毫秒）。例如
 
@@ -283,10 +262,10 @@ python -m listening_ripples.main
 - 每个任务对应一个关键词。不同语种的搜索词可分别建任务。变更查询词时创建新任务，避免混合历史数据。
 - 新任务默认手动采集。开启定时后首次运行在下次调度扫描时触发，间隔可设为 15–1440 分钟。服务每 30 秒扫描一次，到期任务顺序执行。任务执行期间使用数据库租约阻止重复运行。进程离线期间不补采。
 - 规则模式使用中英日词表和文字特征估计语言、情感、话题和风险，摘要为原文摘录。混合语言、否定、反讽及其他语种的结果可能不准确。
-- 可选 [Ollama](https://docs.ollama.com/api/chat) 分析。启动本地服务，将 `WAVES_OLLAMA_MODEL` 设为本机已有的支持结构化输出的模型名，如 `qwen3.5:9b`。默认使用 `http://127.0.0.1:11434/api/chat`。设置其他地址前确认有权将内容发送到该服务。每条最多发送前 5000 个字符，任务的摘要语言与界面语言相互独立。
-- 模型超时、结构不合要求或单批推理超出时间预算时，剩余内容回退到本地规则并标识。模型低估明确投诉或事故关键词时，保留模型摘要并上调风险，标记为待复核。分析结果只用于筛选，需查看原文后判断。
+- 可选 [Ollama](https://docs.ollama.com/api/chat) 分析。选择支持结构化输出的模型，并确认有权将内容发送到该服务。每条最多发送前 5000 个字符，任务的摘要语言与界面语言相互独立。
+- 模型超时、结构不合要求或单批推理超出时间预算时，剩余内容改用规则分析并标明分析方式。模型低估明确投诉或事故关键词时，保留模型摘要并上调风险，标记为待复核。分析结果只用于筛选，需查看原文后判断。
 - 风险分为 0 常规、1 不满、2 投诉或故障、3 严重安全事件线索。默认 2 级及以上触发站内预警。阈值调整只影响后续新记录和评论风险升级。打开的看板每 30 秒刷新，可在预警中心筛选未读并查看详情。需要外部通知时可开启[定时推送](#定时推送)。
-- 图表按 UTC 采集日汇总，统计范围为最近 7、14、30 或 90 天。筛选会同时作用于统计和明细。CSV 导出所选范围内全部匹配记录，使用 UTF-8 BOM 和本地化表头，枚举值使用稳定代码。打印报告包含当前图表和当前页明细。任务删除会删除关联记录与预警。
+- 图表按 UTC 采集日汇总，统计范围为最近 7、14、30 或 90 天。筛选会同时作用于统计和明细。CSV 导出所选范围内全部匹配记录，使用 UTF-8 BOM，表头跟随界面语言，枚举值使用稳定代码。打印报告包含当前图表和当前页明细。任务删除会删除关联记录与预警。
 
 ### 导入授权数据
 
@@ -307,36 +286,19 @@ python -m listening_ripples.main
 
 评论明细使用 `comment_items`，每条动态最多 100 条评论，每批最多 500 条。每条评论必填稳定字符串 `external_id` 和正文 `text`，可选 `parent_id` 引用同一动态下的评论。可提供 `published_at` 秒级时间、`likes` 和 `author`。缺少原评论时仍可导入回复。相同评论 ID 保留首次正文，更新点赞数。常见长号码及邮箱会做基础遮盖，导入前仍需自行核对个人信息。
 
-独立脚本可在本地直接读取 UTF-8 导出文件或接收标准输入。先通过受控环境变量 `WAVES_IMPORT_TOKEN` 提供当前用户登录后获得的访问令牌。以下命令中的 42 为个人任务编号。默认连接本机 30011，可用 `--server` 指定 HTTPS 服务。脚本分批提交，失败时已经完成的批次保留。程序不会在服务器上执行上传的脚本。
-
-```bash
-python import_feed.py 42 export.json
-python your_authorized_export.py | python import_feed.py 42 -
-```
+如需通过 API 导入，向 `POST /api/v1/monitors/{mid}/import` 提交上述 JSON 数组，将 `{mid}` 替换为个人任务编号。请求头使用 `Authorization: Bearer <token>`，每批数据需符合上述条数限制。
 
 ## 部署与维护
 
 生产环境设置 `ENVIRONMENT=production`、至少 32 字符的 `SECRET_KEY` 以及数据库连接。`DATABASE_URL` 优先，其次为 `POSTGRES_SERVER`、`POSTGRES_PORT`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`。PostgreSQL 使用 `postgresql+psycopg`，在部署前备份并应用已有 Alembic 迁移。
 
-```bash
-python -m alembic -c listening_ripples/alembic.ini upgrade head
-python -m alembic -c listening_ripples/alembic.ini check
-python -m listening_ripples.main
-```
+生产环境应在可信反向代理后使用 HTTPS，限制请求体大小、请求频率与账号来源。使用服务端默认凭证的账号共享对应平台额度。生产环境默认禁用公开注册，可在受控环境下临时设置 `ALLOW_REGISTRATION=true` 创建初始账号。登录后通过 `GET /api/v1/users/me` 获取用户 ID，在 `ADMIN_USER_IDS` 中用 JSON 数组配置管理员。管理员可查看和启停用户，监控任务依然只对创建者可见。
 
-服务默认监听本机。生产环境应在可信反向代理后使用 HTTPS，限制请求体大小、请求频率与账号来源。使用服务端默认凭证的账号共享对应平台额度。非本地环境默认禁用公开注册，可在受控环境下临时设置 `ALLOW_REGISTRATION=true` 创建初始账号。登录后通过 `GET /api/v1/users/me` 获取用户 ID，在 `ADMIN_USER_IDS` 中用 JSON 数组配置管理员。管理员可查看和启停用户，监控任务依然只对创建者可见。
-
-团队通知的站内链接由 `PUBLIC_APP_URL` 生成，请填写实际对外的 HTTPS 地址。非本地环境需要为团队管理员和主管配置动态验证码，妥善保存 `WAVES_CONFIG_KEY`。
+团队通知的站内链接由 `PUBLIC_APP_URL` 生成，请填写实际对外的 HTTPS 地址。生产环境需要为团队管理员和主管配置动态验证码，妥善保存 `WAVES_CONFIG_KEY`。
 
 建议使用一个进程执行调度。额外的 Web 实例设置 `SCHEDULER_ENABLED=false` 并共享数据库、密钥。配置 `SENTRY_DSN` 时另行安装 `sentry-sdk`。迁移目录已经初始化，无需重新生成 Alembic 配置。
 
-[交互式 API 文档](http://127.0.0.1:30011/docs) · [OpenAPI](http://127.0.0.1:30011/api/v1/openapi.json) · [健康检查](http://127.0.0.1:30011/health)
-
-从根目录运行离线测试。测试使用临时数据库，模拟平台、模型、推送接口和 SMTP 服务，不向真实接收方发送消息。
-
-```bash
-python -B -m unittest discover -s tests -v
-```
+服务部署后，可通过 `/docs` 查看交互式 API 文档，`/api/v1/openapi.json` 获取接口定义，`/health` 检查服务状态。
 
 ## 许可证
 
