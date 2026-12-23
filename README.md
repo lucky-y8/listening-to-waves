@@ -1,305 +1,207 @@
-# 倾听波澜 · Listening to Waves
+# Listening to Waves
 
-按关键词跟踪抖音、知乎、微博和小红书的讨论，查看动态热度排行、声量趋势、地域分布、时段热度、情感和风险预警。可以把新增预警发到工作群，也可以每天通过邮件接收摘要。
+English · [简体中文](README.zh-CN.md)
 
-[创建监控](#创建监控) · [地域分布](#地域分布) · [时段热度](#时段热度) · [动态热度排行](#动态热度排行) · [评论洞察与采集管理](#评论洞察与采集管理) · [项目套餐和用量](#项目套餐和用量) · [数据源与设置](#数据源与设置) · [定时推送](#定时推送) · [团队协作](#团队协作) · [监控与分析](#监控与分析) · [导入授权数据](#导入授权数据) · [部署与维护](#部署与维护)
+Track mentions of a brand, product, or topic on Douyin, Zhihu, Weibo, and Xiaohongshu. See which posts are gaining attention, read the comments behind a spike, and send new alerts to the people who can respond.
 
-![舆情概览展示近 7 天的提及总量、情感占比、未读预警、声量趋势和平台分布](docs/screenshots/platform-filter.png)
+[Sign in](#sign-in) · [Create a monitor](#create-a-monitor) · [Explore the dashboard](#explore-the-dashboard) · [Comments](#comments-and-collection) · [Analysis](#sentiment-risk-and-ai) · [Notifications](#notifications-and-daily-reports) · [Teams](#team-workspace) · [Sources](#sources-and-permissions) · [Import](#import-authorized-data) · [Deployment](#production-deployment)
 
-*截图使用隔离环境中的虚构数据和演示账号，推送与模型调用使用模拟服务。新账号没有预置任务或样本。*
+![The Overview dashboard shows mention volume, sentiment, unread alerts and a breakdown by platform.](docs/screenshots/en-overview.png)
 
-每个账号的任务、原文、分析结果和预警相互隔离。看板、报告表头和推送通知支持简体中文、英语和日语，平台内容和作者名保留原文。
+Screenshots use fictional data. New accounts start with no monitors, credentials, or scheduled deliveries.
 
-## 创建监控
+## Sign in
 
-1. 在「数据源与设置」里[配置平台凭证](#数据源和授权)。也可以跳过平台授权，创建任务后[导入已有数据](#导入授权数据)。
-2. 点「新建监控」，输入关键词，选择平台和预警阈值。需要检查英文单词边界时，保持「精准匹配关键词」开启。保存后可点「立即采集」。如需定时运行，请在「数据源与设置」开启账号的「定时采集」并保存，同时启用任务的定时计划。
-3. 在「预警中心」按风险等级、平台、情感或语言筛选，点开一条预警核对原文，再标记为已读。要把新增预警发到群里，请单独[设置推送渠道](#定时推送)。
+Enter your email and password, then choose **Sign in**. Enter a verification code if requested. New users can select **Create account** when registration is open, or **Join by invitation** with a one-time code. If you already have an account, sign in and join the project from **Team workspace**.
 
-**关键词校验**在分析前执行。在线采集始终要求标题或正文出现整个关键词，忽略大小写、全半角以及中英文交界的空格。例如「海岬bi」可匹配「海岬 BI」，只提到「BI」的结果会被过滤。列表直接展示命中片段。
+![Waves sign-in screen with the language selector, email and password fields, and an invitation link.](docs/screenshots/en-login.png)
 
-网页新建任务默认开启「精准匹配关键词」，对英文和数字额外检查单词边界，例如 `AI` 会排除 `paid` 和 `Air`。关闭精准匹配时，手动导入允许保留用户指定的上下文。历史记录按当前匹配设置筛选，原文保留。切换设置不会补查平台未返回的内容。团队任务还可组合任选词、必含词和排除词。
+The interface opens in English. Use the language selector in the upper right to switch to Simplified Chinese or Japanese. Your browser remembers the selection. The team workspace supports English and Simplified Chinese. Original posts, names, and comments keep their source language.
 
-**采集和推送可以使用不同的时间表。** 左侧是四个平台的监控设置，右侧是中高风险预警即时推送、工作日上午 9 点发送 AI 日报的示例。
+## Create a monitor
 
-| 新建监控 · 精准匹配 | Bark · 新预警与工作日日报 |
+1. Open **Settings** and configure one or more [authorized sources](#sources-and-permissions). You can also [import JSON](#import-authorized-data) without connecting a platform.
+2. Select **New monitor**, enter a keyword, choose platforms, and set an alert threshold. Pick a summary language independently of the interface language.
+3. Save the monitor and select **Collect now** on **Overview**. For recurring collection, enable scheduling both in **Settings** and on the monitor. Intervals range from 15 to 1,440 minutes.
+4. Open **Alerts** to filter by risk, source, sentiment, language, or read status. Open a result to check the original post before marking it as read. Configure [notifications](#notifications-and-daily-reports) separately.
+
+<details>
+<summary>View the monitor form</summary>
+
+![New monitor with exact keyword matching, source selection and summary language.](docs/screenshots/en-create.png)
+
+</details>
+
+**Exact keyword match** is on by default for new monitors. Online collection checks that the full phrase appears in the title or text before analysis. Matching ignores case, normalizes full-width characters, and tolerates spacing between Chinese and Latin text. With exact matching enabled, `AI` matches `AI headset` and excludes `paid` and `Air`. For broader context in manually imported records, turn exact matching off.
+
+The current matching policy also filters earlier results. Changing it cannot recover content a platform never returned. Create another monitor to track a different keyword. Team monitors also support alternative, required, and excluded terms.
+
+## Explore the dashboard
+
+Choose a 7, 14, 30, or 90-day window. Charts and results use the same filters and UTC collection dates. The dashboard checks for updates every 30 seconds while visible and pauses refresh while a detail dialog is open. Collection follows its own schedule.
+
+| View | How to use it |
 | --- | --- |
-| ![新建海岬耳机监控，启用精准关键词匹配](docs/screenshots/exact-monitor.png) | ![推送中高风险预警，工作日上午 9 点发送 AI 日报](docs/screenshots/ai-weekdays.png) |
+| Regional distribution | Choose the publishing region supplied by the platform or regions mentioned in the text. Select a region on the map or in the ranking to filter the dashboard and CSV. |
+| Hourly activity | Switch between all posts, negative posts, and alerts. Select a cell to inspect that hour. Replay active hours or drag the timeline. A large import can create a peak long after the posts were published. |
+| Most popular | Rank posts by the sum of available likes, comments, shares, and saves. Open a post for a breakdown and the latest observation time. |
+| Growth | Compare the last two snapshots using counters available in both. The interval can vary, and decreases produce negative values. |
+| Negative comments and Risk | Sort by the number of negative comments collected or by combined risk. Post sentiment remains separate. |
+
+![Posts ranked by total engagement, with per-platform counters and risk labels.](docs/screenshots/en-rank.png)
+
+Each interaction adds one point. Missing counts appear as a dash. A post with no counters is unranked, while a reported zero still qualifies. Ties share a place, so the next position after two first-place posts is third. Rankings cover the entire filtered result before pagination. **Export CSV** includes all matching rows with UTF-8 BOM and translated headings. Printed reports include the charts and current page.
 
 <details>
-<summary>查看深色模式下的预警中心</summary>
+<summary>View regional and hourly activity</summary>
 
-![预警中心按时间列出多平台风险记录，支持筛选未读、平台、情感和语言](docs/screenshots/alerts-dark.png)
+![Map and ranking of publishing regions with counts for posts, negative posts and alerts.](docs/screenshots/en-regions.png)
+
+Publishing regions are province-level metadata. Missing values remain unknown. Text matching counts a post once per region and may match several regions, so regional totals can exceed the number of posts. The map uses outlines by Maitian MaiLin from [China administrative offical.svg](https://commons.wikimedia.org/wiki/File:China_administrative_offical.svg), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+![Hourly activity by UTC date with controls for metric selection and playback.](docs/screenshots/en-hours.png)
 
 </details>
 
-<details>
-<summary>在主题配置中统一调整按钮与筛选器</summary>
+Use **Theme settings** to change the palette, button and filter appearance, and corner radius. Personal and team views share these preferences across light and dark modes.
 
-点右上角「主题配置」，选择配色、柔和或描边外观，以及小圆角、标准或全圆角。个人看板和团队协作共用这些设置，切换浅色或深色模式时仍会保留。设置保存于当前浏览器。点「恢复默认主题」可重置配色、外观和圆角。
+## Comments and collection
 
-![团队预警中心使用新绿配色、描边按钮和全圆角筛选器](docs/screenshots/theme-controls.png)
+Open **Overview** or **Alerts**, select a monitor, and choose **Collection** below its keyword. Pick a source, select a provider, and enter the approved credentials, retention period, and monthly request limit. Save the form to apply the change on the next collection. The title and close button stay visible while you scroll.
 
-</details>
+![Collection dialog showing source selection, automatic alert briefs and the Douyin comment provider.](docs/screenshots/en-collection.png)
 
-## 地域分布
+Open a post and scroll to **Discussion** for collected comments, replies, timestamps, likes, and sentiment. Switch between the most popular, newest, negative, and highest-risk comments. The history shows up to 30 snapshots. A platform may publish a comment count without granting access to comment text. If you received 10 of 168 comments and six were negative, the reported 60% applies only to those 10 comments.
 
-在「舆情概览」查看省级地图和地区排行。颜色越深，当前筛选范围内的内容越多。悬停可查看总量、负面数和预警数。点击有数据的地区或右侧排行中的地区名可筛选图表、原文列表和 CSV。点「全部地区」只清除地区条件。
+- **Douyin keyword comments** requires approved keywords, a user access token, and an application client token. Each run handles up to five videos, up to 20 top-level comments per video, and up to 20 replies for each of the first two eligible threads. See the [keyword program](https://open.douyin.com/platform/resource/docs/ability/search-management/video/), [video search](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-list/keywords-video), [comments](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-list), and [replies](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-reply-list).
+- **Authorized partner feed** uses an administrator-approved HTTPS endpoint in `WAVES_FEED_URL` and an individual bearer token. The service receives `source`, `keyword`, and `limit=10` as GET parameters. Return `{"items": [...], "has_more": true}` using the [import format](#import-authorized-data). Only one page is fetched. A response exceeding the limit is rejected.
+- **Event briefs** can be generated from a post or enabled for new alerts and risk increases in **Collection**. The model receives a post summary and aggregate statistics. Comment text and nicknames stay out of the request. Disabling automatic briefs clears the monitor’s saved briefs.
 
-![示例任务的发布属地分布和地区排行，使用虚构数据](docs/screenshots/region-map.png)
+Requests count against the monitor and source in the current UTC month. Access denial, platform limits, or repeated failures can pause a connection. Check authorization before saving again. Comments expire at the earlier of the retention deadline and authorization expiry. Personal JSON imports keep comments for 90 days by default. Revoking a connection removes its credentials and associated comments, keeping the original posts and latest interaction counts.
 
-- **发布属地**来自平台明确返回的帖子属地字段，或导入文件中的 `region`。只保存匹配到的省级地区。历史内容缺少属地时保留为「未识别」，不从正文、作者资料或网络地址推测。
-- **提及地区**按原文中的省级地名和部分常见城市名匹配，可能漏掉别称或误识别同名词。每条内容在同一地区只统计一次。例如“广州、深圳与杭州”在广东、浙江各计一次，已识别内容仍为一条。地区合计可能超过总条数。
-- 首次打开时优先显示发布属地。只有正文命中地名时，自动显示提及地区。
+## Sentiment, risk, and AI
 
-地图使用内置矢量数据，无需地图密钥或在线定位。轮廓取自 Maitian MaiLin 的 [China administrative offical.svg](https://commons.wikimedia.org/wiki/File:China_administrative_offical.svg)（[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)），按地区拆分并另绘标签和南海诸岛插图。
+Hover over the information icon beside **Sentiment** or **Risk level**, focus it with Tab, or tap it on mobile. Sentiment describes the original post. The overall risk is the highest signal from the post, collected comments, and a sudden rise in negative comments.
 
-## 时段热度
-
-在「舆情概览」的地图下方查看热力图。每行代表一个 UTC 日期，每列代表一小时。可以切换总量、负面和预警，色块上的数字为该小时采集的匹配条数。集中导入会在导入时段形成峰值，原帖发布时间可能分散在其他日期。
-
-![虚构示例任务的小时热力图，显示峰值、负面和预警数量以及回放进度条](docs/screenshots/hourly-heat.png)
-
-- 悬停查看时段统计，点击有数据的色块阅读该时段的原文。原文遵循当前时段、平台、地域、风险等筛选条件和事件去重设置。
-- 点击「回放」按时间顺序浏览有数据的小时，可暂停或拖动进度条。当前指标至少有两个活跃小时才可回放。
-- 看板在前台时每 30 秒检查更新，变化的时段会短暂高亮。打开详情时会暂停刷新。采集仍按任务设置运行。
-
-## 动态热度排行
-
-在舆情概览的「最新动态」旁点击「热度排行」，按互动热度降序浏览。预警中心也可以单独对预警排序。列表每条动态都显示其在当前筛选范围内的排名和互动总数，点击可查看明细及最近获取互动数据的时间。悬停在「互动热度」右侧的说明图标上可查看口径。
-
-![海岬耳机虚构示例的热度排行，每条动态显示排名、总互动数和四项计数](docs/screenshots/post-ranking.png)
-
-- **互动热度**为已获取的点赞（含赞同）、评论、转发（含分享）和收藏次数之和。每次互动计 1，浏览量、情感和风险等级不影响计算。不同平台提供的互动指标可能不同，跨平台比较时请留意缺失项。
-- 在时间范围、平台、地区、情感、风险和事件去重等条件生效后，对全部结果排名，再分页。相同热度并列，如第 1、1、3 名。同分时最近采集的动态靠前。CSV 包含排名、热度和各项计数，并沿用所选排序。
-- 「—」表示缺少该项数据。全部缺失的动态排在有数据的动态之后，不分配名次。明确返回 0 次互动的记录参与排名。已有真实内容没有历史互动数据时，等待下一次采集返回该条内容，或通过授权 JSON 补充。
-- 再次收到相同任务、平台和来源 ID 的动态时，更新本次提供的计数，保留未提供的计数。系统不累加重复快照，也不会因此重新分析或重复推送。看板刷新会读取已保存的最新数据。
-
-<details>
-<summary>查看互动明细</summary>
-
-![示例动态的点赞、评论、转发和收藏明细及排名](docs/screenshots/post-ranking-details.png)
-
-</details>
-
-## 评论洞察与采集管理
-
-打开「舆情概览」或「预警中心」，点击一条动态即可查看互动历史、已采评论、点赞、时间、回复引用、情感和风险。可以切换最热、最新、负面或风险优先。示例中的 168 是平台标注的评论总数，实际取到 10 条，其中 6 条为负面，所以样本负面占比为 60%。采集范围受权限、接口和分页限制，不能据此推算全部评论的情绪。
-
-![两次互动快照和十条模拟评论的样本分析](docs/screenshots/discussion.png)
-
-- **热度飙升**按最近两次取得计数时的可比增量排序。间隔可能不同，计数回落时允许出现负数。只返回新指标时增量显示为缺失，详情展示最近 30 次观测。热度排名仍指累计互动排名。
-- **负面评论**按实际取得的负面条数排序。系统用中、英、日三种语言的规则逐条分析评论，从最近 500 条中提取关键词，并按安全、产品、服务、价格等主题归类。反讽、方言和传闻需要人工核实。
-- **风险排行**按综合风险、负面评论数排序，正文情感保持独立。综合风险取正文、已采评论、突增信号三者最高值。新到达的负面评论中有近一小时发布的记录，且这一小时的负面评论至少 5 条、达到上个小时的两倍时，记录一次突增，风险至少为 L2。按评论发布时间判断，缺少时间的评论不触发突增。
-- **推送去重**以渠道、推送类型、平台和原文 ID 区分。新增评论使综合风险上升并达到任务阈值时，预警重新标为未读。各升级等级分别去重，仍按渠道的风险筛选投递。正文和评论不会重复计入动态总量。
-- **事件简报**可在详情中按需生成。「采集管理」中的自动简报默认关闭，打开后新预警和风险升级由服务端调度生成，关闭会清除该任务的已存简报。简报使用当前账号模型，提供原文摘要、评论统计和负面主题数，不发送评论正文和昵称。未配置模型或调用失败时，界面显示原文摘录及核实提示。外部调用可能计费。
-
-### 选择评论来源
-
-1. 选择一个个人监控任务，打开「舆情概览」或「预警中心」，点击关键词下方的 **采集管理**。要启用事件简报，展开「新预警自动生成简报」并打开开关。
-2. 选择平台和采集方式，填写该账号的授权信息、保留天数和月请求上限。滚动表单时，标题和右上角的关闭按钮始终可见。点击 **保存** 后，所选平台从下一次手动或定时采集开始使用新配置。
-3. 采集后点开一条动态，在「评论洞察」查看已采评论和回复。如果只有平台返回的评论总数，请检查采集方式是否提供评论正文，以及当前授权是否覆盖评论。
-
-| 选择平台与自动简报 | 滚动到底部设置额度并保存 |
+| Level | Typical signal |
 | --- | --- |
-| ![采集管理顶部的平台选项和自动简报开关](docs/screenshots/comment-connectors.png) | ![滚动到表单底部后，采集管理标题、关闭按钮和保存按钮同时可见](docs/screenshots/comment-connectors-scroll.png) |
+| 0 · Normal | No specific risk identified |
+| 1 · Low | Dissatisfaction |
+| 2 · Medium | Complaint, product fault, or a surge in negative comments |
+| 3 · High | Potential serious safety incident |
 
-保存平台凭证前，服务端需设置 `WAVES_CONFIG_KEY`。请核实授权对检索、展示、留存、模型处理和推送的许可范围。
+New monitors default to level 2 and above. Threshold changes apply to future posts and comment escalations. A surge requires at least five negative comments published in the last hour and at least twice the previous hour’s count. Undated comments do not trigger this signal. Topics and keywords use the latest 500 collected comments.
 
-| 方式 | 接入条件和覆盖范围 |
+New accounts start with rule-based analysis in Chinese, English, and Japanese. Sarcasm, negation, and mixed languages can produce errors. Check the original evidence before taking action.
+
+### Configure models
+
+Under **Settings**, each user can choose an analysis model and an embedding service separately. New accounts do not inherit platform or model credentials. Accounts upgraded from earlier releases can retain their existing server permissions.
+
+![Settings for platform credentials, analysis, embedding and collection schedules.](docs/screenshots/en-settings.png)
+
+| Option | Configuration and data sent |
 | --- | --- |
-| 抖音关键词视频及评论 | 按[关键词视频管理方案](https://open.douyin.com/platform/resource/docs/ability/search-management/video/)申请，使用已获准关键词、用户 access token 和应用 client token。分别调用[搜索](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-list/keywords-video)、[评论](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-list)与[回复](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-reply-list)。每轮最近最多 5 个视频，各取最多 20 条一级评论、前两条有回复的评论各取最多 20 条回复。与原有设备搜索分开授权，需用获批应用验证。 |
-| 授权数据商 | 运维设置固定 HTTPS 地址 `WAVES_FEED_URL`，个人填写该服务签发的 Bearer token。按下文的统一格式提供动态及评论，支持四个平台。服务地址变化后需要重新保存凭证。 |
-| JSON 和导入接口 | 适合已有授权导出或自有采集流程。[导入示例](#导入授权数据)支持一级评论和回复。 |
+| Rule-based analysis | Uses language patterns and topic dictionaries. Summaries are excerpts. |
+| [Ollama](https://docs.ollama.com/api/chat) | Select a model that supports structured output on the configured server. |
+| OpenAI-compatible LLM | Choose an approved HTTPS base URL and supply your model ID and API key. The provider must accept bearer authentication, `POST /chat/completions` and JSON responses. Administrators configure `WAVES_LLM_BASE_URLS`. |
+| Embedding model | Choose a URL from `WAVES_EMBEDDING_BASE_URLS`, supply the model ID, dimensions and key, then test and save. The app appends `/embeddings`. A connection test sends a fixed sample and may incur charges. |
+| Server-managed models | Authorized accounts can use [DeepSeek](https://api-docs.deepseek.com/) or [DashScope embeddings](https://help.aliyun.com/en/model-studio/embedding-interfaces-compatible-with-openai). See [.env.example](.env.example) for configuration names. |
 
-数据商服务接收 GET 请求，查询参数为 `source`、`keyword`、`limit=10`。返回 `{"items": [...], "has_more": true}`，其中每项与导入 JSON 一致。仅接受同一平台的前 10 条，超过限制时整批拒绝。接口暂不自动翻页，`has_more` 为真时提示部分样本。调用按任务和平台在 UTC 自然月内计数，请求发出前扣减额度。拒绝授权、平台限额和连续三次失败会暂停，核实后重新保存。自定月额度耗尽后等待下月或调整额度。
+Text models receive up to 5,000 characters per post. Analysis falls back to rules on timeout, invalid output, or budget exhaustion. When a model understates an explicit safety or complaint signal, the system raises the risk and flags the result for review.
 
-连接采集的评论按保留天数与授权到期中的较早时间失效。个人 JSON 导入评论默认保留 90 天。过期正文从评论列表隐藏，调度任务分批清理并重算。停用连接会清除相应凭证和该连接的评论，恢复默认检索。详情可清除单条动态的评论与快照。上述操作保留原动态和当前计数，后续再次导入或采集可能重新取得评论。需移除整个任务时使用任务删除功能。
+**Event grouping** is off by default. When enabled, up to 2,000 characters of each new post go to the embedding service, even when sentiment analysis uses rules. The system compares up to 200 recent vectors from the last seven days in the same monitor with matching provider, model, and dimensions. Cosine similarity of 0.86 groups posts, and 0.97 marks near duplicates. Grouped views show the highest-risk post per event, breaking ties by collection time.
 
-### 项目套餐和用量
+## Notifications and daily reports
 
-「团队协作 → 来源授权」需勾选允许评论并由另一名有权限的成员复核。项目直接导入带评论的 JSON 时，系统检验授权和月额度，按项目、原文及评论 ID 去重。查看正文还需要展示权限。历史导入不建单，非历史导入的评论风险可触发项目工单。个人任务关联项目只同步原动态，评论需独立授权导入。项目评论随原文到期或删除，撤掉评论许可将移除该来源的项目评论。
+Open **Settings → Scheduled notifications**. Configure a destination, save it, and use **Send test message** to verify receipt before enabling a schedule. Test messages contain no monitoring data. Each account supports one destination per channel.
 
-「团队协作 → 合约与用量」可选基础版、专业版、企业版额度模板并修改额度。平台请求、评论、模型调用的单价单位均为分/千次或千条，空白代表未计价。按使用时单价估算成本，调整合约不追溯历史。项目按自己的时区结算，个人采集连接的月额度独立计算。该页还显示调度配置、来源覆盖缺口、上次成功时间、连续失败及近 24 小时任务状态。金额供核对成本使用，不自动扣款。
+![Scheduled notifications with all eight supported destinations.](docs/screenshots/en-notifications.png)
 
-![演示项目的合约额度、成本估算和采集状态](docs/screenshots/project-usage.png)
-
-## 数据源与设置
-
-登录后，在左侧「团队协作」下方打开「数据源与设置」。新注册和受邀注册的账号均需自行配置数据源、LLM、Embedding 和推送渠道。内容分析默认使用规则模式，定时采集、事件聚类和推送均默认关闭。升级前的已有账号保留原设置和原有的服务端配置使用权限。
-
-![新账号的设置页，数据源和向量模型待配置，内容分析使用规则模式](docs/screenshots/personal-settings.png)
-
-- 在对应平台点「配置」。抖音需要设备 ID 和一组认证信息，知乎填写 Access Secret，小红书填写 Access Token，微博填写官方 CLI 令牌。保存后点「管理」可替换或清除。新账号清除凭证后回到未配置状态。修改从下一次采集或导入生效。
-- 在「内容分析」中选择规则模式、Ollama 或自定义 LLM。使用 Ollama 时，选择服务端提供的模型或输入模型名。旧账号还可选择跟随服务端或已配置的 DeepSeek。修改分析方式或定时采集开关后点击该区域的「保存」。
-- 账号级的定时采集开关可统一暂停采集，保留每个任务原有的定时间隔和启用状态。定时推送按渠道独立启停。服务端关闭调度时，两者均停止运行。
-- 服务端需配置持久的 `WAVES_CONFIG_KEY` 才能保存个人凭证。凭证使用 Fernet 加密，密钥应独立备份并在所有服务进程间保持一致。丢失密钥后需重新填写凭证。
-- 数据库、登录签名密钥、凭证加密密钥、微博 CLI 和 Ollama 服务地址由服务端控制。修改服务端环境变量后重启生效。
-
-### 配置个人 LLM
-
-「数据源与设置 → 内容分析 → 自定义 LLM · OpenAI 兼容」中选择服务地址，输入模型 ID 和自己的 API Key 后保存。服务需支持 `POST /chat/completions`、Bearer 鉴权和 JSON 对象输出。管理员可通过 `WAVES_LLM_BASE_URLS` 设置可用的 HTTPS 地址列表，格式见 [.env.example](.env.example)。
-
-个人密钥加密保存，读取设置只返回模型 ID 和服务地址。修改同一服务的模型时可留空沿用原密钥，切换服务地址必须重新填写。移除正在使用的个人密钥后，系统恢复使用规则模式。团队项目仍按项目授权执行。
-
-<details>
-<summary>查看个人模型设置</summary>
-
-![自定义 LLM 的服务地址、模型 ID 和密钥设置，已保存密钥不回显](docs/screenshots/personal-llm.png)
-
-</details>
-
-### 配置个人 Embedding
-
-在「数据源与设置 → Embedding 向量模型」点击「配置向量模型」。已配置过的账号点击「管理向量模型」。如果显示服务端模型，在「配置来源」选择「个人配置」。
-
-1. 选择向量服务地址，填写模型 ID、向量维度（1–4096）和 API Key。向量模型与 LLM 分别保存密钥。同一地址可留空沿用已保存的向量密钥，切换地址时需要重新填写。
-2. 点「测试连接」验证返回向量的维度。测试只发送固定文本 `Waves embedding test`，可能产生费用。测试不会自动保存。
-3. 按需打开「跨平台事件聚类」并保存。开启后每条新内容的前 2000 个字符会发送到所选向量服务。清除个人向量凭证将关闭聚类，历史向量保留。
-
-管理员可通过 `WAVES_EMBEDDING_BASE_URLS` 限定允许的 HTTPS 服务地址，默认提供通义和 OpenAI。系统自动在地址后追加 `/embeddings`。配置示例见 [.env.example](.env.example)。
-
-<details>
-<summary>查看向量模型配置和测试结果（模拟接口）</summary>
-
-![向量服务地址、模型 ID、维度和密钥设置，模拟连接返回 1024 维向量](docs/screenshots/embedding-settings.png)
-
-</details>
-
-### 云端分析和事件聚类
-
-下表的服务端密钥仅供保留原授权的旧账号使用，新账号不会自动继承。团队项目的模型权限由项目单独管理。管理员更新服务端配置后需重启服务。使用前请确认有权将相应内容发送给服务商，模型和向量请求可能产生费用，使用服务端密钥的账号共享服务端额度。
-
-| 用途 | 服务端配置 | 账号操作 |
-| --- | --- | --- |
-| [DeepSeek](https://api-docs.deepseek.com/) 分析 | `WAVES_DEEPSEEK_API_KEY`，默认模型 `deepseek-flash`，可设置 `WAVES_DEEPSEEK_MODEL` | 在「内容分析」选择 DeepSeek。每条新记录发送前 5000 个字符，返回原文语言、摘要、情感、话题及风险等级。 |
-| [通义向量](https://help.aliyun.com/en/model-studio/embedding-interfaces-compatible-with-openai) | `WAVES_DASHSCOPE_API_KEY`，默认 `text-embedding-v4`、1024 维 | 打开「跨平台事件聚类」。此开关与分析方式独立，即使使用规则模式，也会将每条新记录的前 2000 个字符发送至通义。 |
-| AI 日报 | Ollama、个人兼容模型或 DeepSeek | 在预警中心选择「AI 日报」，设置渠道、日期和时间。 |
-
-聚类只比较同一监控任务内向量服务地址、模型和维度均相同的记录。每批最多取近 7 天内最近 200 条历史向量，加上本批已处理的内容。余弦相似度达到 0.86 时归入同一事件，达到 0.97 时标记为高度相似。这是辅助筛选，不能证明两条消息描述的是同一事实。开启后从下次采集或导入开始生效，历史记录不补算，向量服务异常时仍保存原文和预警。
-
-在舆情概览选择「按事件去重」，图表、列表和 CSV 会从筛选范围内的每个事件选取风险最高的一条，风险相同时保留最新入库的记录。点进详情可查看关联内容。切换回「全部记录」可恢复完整统计，预警中心保留各条预警。
-
-## 定时推送
-
-支持 **飞书、钉钉、企业微信、Telegram、邮件、ntfy、Bark 和 Slack**。每个账号可以为每种渠道配置一个接收目标，并独立设置频率、推送内容和语言。
-
-![定时推送管理页，飞书每 30 分钟发送一次，邮件每天 09:00 发送，Telegram 已暂停](docs/screenshots/push-channels.png)
-
-先按[数据源与设置](#数据源与设置)中的说明配置持久的 `WAVES_CONFIG_KEY`，再进入「数据源与设置 → 定时推送」。凭证加密保存在 `push_channel`，保存后只展示状态和计划。
-
-1. 填写下表的接收信息并保存。默认关闭。再次点「管理 → 发送测试消息」可向已保存的目标发送固定测试文本，每个渠道每分钟可测试一次。测试不含监控数据，不清空待发内容。
-2. 确认接收方有权查看后，打开「启用定时推送」。选择「有新内容时」、每 15–1440 分钟一次或「指定时间」。间隔模式从启用时开始计时。推送调度器每 5 秒检查一次，需保持服务运行且 `SCHEDULER_ENABLED=true`。
-3. 默认推送「仅新增预警」，先按各任务写入时的风险阈值判断，再按渠道勾选的低、中、高风险等级筛选。也可改为「全部新增内容」。通知语言控制标题和提示文字，摘要沿用任务原文或模型结果。启用后的定时采集、手动采集和 JSON 导入均计入，排除历史数据和示例。站内已读状态与推送互不影响。
-
-| 渠道 | 接收信息 |
+| Channel | What to provide |
 | --- | --- |
-| [飞书](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot) | 群自定义机器人完整 Webhook（`open.feishu.cn/open-apis/bot/v2/hook/…`）。启用签名校验时填写加签密钥。 |
-| [钉钉](https://open.dingtalk.com/document/robots/custom-robot-access) | 完整 Webhook（`oapi.dingtalk.com/robot/send?access_token=…`），使用加签时另填密钥。 |
-| [企业微信](https://developer.work.weixin.qq.com/document/path/91770) | 群机器人完整 Webhook（`qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`）。 |
-| [Telegram](https://core.telegram.org/bots/api#sendmessage) | Bot Token 与 Chat ID，支持负数群 ID 和 `@channel`。确保机器人有发送权限。 |
-| 邮件 | 收件人邮箱。服务端在 [.env.example](.env.example) 所列的 `WAVES_SMTP_*` 中设置主机、端口、发件人和认证信息。支持 `ssl`（默认 465）和 `starttls`（常用 587），用户名和密码需同时填写或同时留空。 |
-| [ntfy](https://docs.ntfy.sh/publish/) | 主题名和可选 Access Token。默认使用 `https://ntfy.sh`，公开主题可被他人订阅，敏感内容请使用受保护的主题。 |
-| [Bark](https://github.com/Finb/Bark-server/blob/master/docs/API_V2.md) | 填写 Device Key。默认使用 `https://api.day.app`。 |
-| [Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) | Incoming Webhook 完整地址（`hooks.slack.com/services/…`）。 |
+| [Feishu](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot) | Bot webhook and signing secret if enabled |
+| [DingTalk](https://open.dingtalk.com/document/robots/custom-robot-access) | Robot webhook and optional signing secret |
+| [WeCom](https://developer.work.weixin.qq.com/document/path/91770) | Group bot webhook |
+| [Telegram](https://core.telegram.org/bots/api#sendmessage) | Bot token and chat ID or channel name |
+| Email | Recipient address. Administrators configure `WAVES_SMTP_*` with SSL or STARTTLS. |
+| [ntfy](https://docs.ntfy.sh/publish/) | Topic and optional access token. Use a protected topic for sensitive content. |
+| [Bark](https://github.com/Finb/Bark-server/blob/master/docs/API_V2.md) | Device key |
+| [Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) | Incoming webhook URL |
 
-机器人配置关键词校验时，可按所选通知语言放行「倾听波澜」「Waves」或「波の声」。自建 ntfy、Bark 实例由管理员通过 `WAVES_NTFY_URL`、`WAVES_BARK_URL` 指定 HTTPS 服务根地址。修改环境变量后重启。
+- **Send now** in **Alerts** sends eligible, unsent alerts for the current monitor and filters. It leaves the next scheduled delivery unchanged.
+- **Scheduled notifications** cover the account’s monitors. Choose **On new content**, an interval of 15–1,440 minutes, or a fixed time. Filter alerts by risk or include all new posts. The scheduler checks deliveries every five seconds.
+- **AI daily report** supports daily, Monday–Friday, and custom weekday schedules in UTC+8. A separate report time can run alongside instant or interval notifications. Reports summarize up to 20 representative posts. Model failure produces a standard digest. Empty runs are skipped.
 
-每个渠道每次最多发送一条摘要，包含新增总数和最多 5 条高风险优先的样本（等级、关键词、平台、摘要节选）。已聚类的同一事件只展示一条代表样本，总数包含全部匹配记录。
+Manual and scheduled alerts share delivery history. The system identifies duplicates by channel, notification type, source, and original post ID. A new comment that raises the risk to or above the configured threshold can reopen an alert. Each escalation level is sent once. Reports track their own progress.
 
-### 预警中心与 AI 日报
+Pausing a channel, replacing credentials, changing its scope, or removing it clears queued deliveries for that channel. Schedule and language changes preserve the queue. If a timeout leaves delivery uncertain, automatic retries are suppressed to avoid duplicates. Check the destination before retrying.
 
-![预警中心显示四个平台的虚构预警，支持筛选风险、立即推送和配置 AI 日报](docs/screenshots/alerts-push.png)
+## Team workspace
 
-- **立即推送**仅发送当前任务和筛选范围内、渠道启用后新增的待发预警。只选择已启用的渠道。发送后保持原定时计划，其他任务的预警继续排队。手动采集入口保留在「舆情概览」。
-- **定时推送**按渠道覆盖本账号下所有监控任务。先打开「启用定时推送」。例如选「有新内容时」和「仅新增预警」，只勾选「高风险」，则新入库的三级预警会进入最近一次推送扫描。
-- **AI 日报**使用北京时间（UTC+8），可选每天、工作日（周一至周五，不计算节假日调休）或自选星期。选择「指定时间」并开启 AI 日报，可只发一份日报。即时或间隔模式可额外设置独立的日报时间。两种通知各自记录进度，周末积累的内容在下一个推送日汇总。没有新增内容就跳过。
+Create a project, invite reviewers and responders, and record source permissions. A second authorized member must review permissions before use.
 
-日报统计新增、负面和高风险数量，最多选 20 条代表样本，把关键词、平台、风险和摘要节选交给所选模型，生成概况、风险与跟进建议。新账号需先配置个人模型才能生成 AI 日报。旧账号选择跟随服务端时优先使用已配置的 Ollama，否则使用已配置的 DeepSeek。模型超时或格式异常会回退到普通摘要。测试消息不会调用模型。
+![Team workspace with the project selector, alert queue metrics, and seven-day trend.](docs/screenshots/en-team.png)
 
-手动和定时推送共用去重记录，按渠道、平台、来源内容 ID 去重，同等级评论升级分别去重。多个监控命中同一篇帖子的相同通知只发一次。独立日报会汇总同一期间的样本。明确拒收可重试。发送前会保存投递记录，连接超时或发送过程中进程中断时优先避免重复，不自动重发，可能漏送。刷新渠道设置可查看最近执行结果。
+1. In a personal monitor, choose **Link project** and select the team responsible. Only new eligible posts sync. Personal credentials and schedules stay with the owner.
+2. Submit earlier alerts individually for team review. Reading a personal alert and claiming a team case are separate actions.
+3. Responders claim cases, record progress, and submit them for review. Leads can return or close them. Projects have separate instant, backup, and digest destinations. Internal daily reports start the day after creation at 09:00 in the project time zone.
+4. Review source coverage, quota warnings, collection failures, and estimated costs under **Plan & usage**. Estimates reflect unit prices at the time of use. They do not initiate payments.
 
-暂停渠道、替换凭证、切换推送范围或移除渠道会清空该渠道的待发记录，删除监控会清除对应记录。仅修改时间或通知语言会保留待发记录。服务端关闭调度时，已启用的渠道仍记录新增内容，恢复后到期合并发送。已开始发送的消息无法撤回。
+Team comments need separate import permission. Revoking it deletes the project’s comments for that source. Historical imports create no cases or outbound notifications. Unlinking stops future syncs. Existing project data follows its retention policy.
 
-## 团队协作
+Further project documentation is available in Chinese, including [requirements and rollout](docs/commercial/商用需求与实施方案.md), the [Word edition](docs/commercial/商用需求与实施方案.docx), and [verification notes](docs/commercial/开发与验收.md).
 
-原来的监控任务、预警中心、个人推送可以继续单独使用。需要多人处理时，在左侧「团队协作」创建项目，邀请主管和值班员，并由两名成员完成来源授权和复核。
+## Sources and permissions
 
-1. 在原监控任务点「关联团队项目」，选择项目和责任组。项目需要拥有相应来源的导入授权。只同步关联后新增的内容，沿用个人任务的采集安排，个人凭证留在原账号。
-2. 在原预警中心打开一条历史预警，点「提交团队处置」。达到项目预警条件后，原列表会显示处理状态。点「团队处置」可查看对应工单。个人已读和团队认领分别记录。
-3. 值班员认领、更新进展、提交复核，由主管退回或结案。项目可独立配置即时通知、备用渠道、定时摘要。站内日报从次日起按项目当地时间 09:00 生成。
-4. 在原任务点「管理关联」可停止后续同步。项目中已有的内容按项目授权和留存期限处理。
+Use only content you are authorized to collect, analyze, retain, and share. A configured credential does not guarantee search access. Check each run for authorization errors, quota limits, or partial results.
 
-![侧边栏中的团队协作，显示项目工作台、提及趋势和待处理数量](docs/screenshots/enterprise-workspace.png)
+| Source | Requirements |
+| --- | --- |
+| [Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/douyin-search-capability/aweme-dy-video-search/) | Video search requires `aweme.dy.video_search`, a device ID, and a client token or application key and secret. Keyword comments use separate permissions. |
+| [Zhihu](https://developer.zhihu.com/docs?key=zhihu_search) | Supply an access secret for signed searches of questions, answers, and articles. |
+| [Weibo](https://open.weibo.com/cli/quickstart) | Enable post search, configure the [official client](https://www.npmjs.com/package/@weibo-ai/weibo-cli) on the server, and enter your personal token in Settings. |
+| [Xiaohongshu](https://openaccount.xiaohongshu.com/docs/scope) | Provide an authorized HTTPS search endpoint through `XIAOHONGSHU_SEARCH_URL` and an access token, or import approved records. |
 
-截图来自隔离测试环境，使用虚构账号和内容。团队界面目前以简体中文为主。升级 PostgreSQL 前请备份，再按下方说明执行迁移。详见[开发与验收记录](docs/commercial/开发与验收.md)和[商用需求与实施方案](docs/commercial/商用需求与实施方案.md)（[下载 Word 版](docs/commercial/商用需求与实施方案.docx)）。
+The Xiaohongshu adapter expects a GET request with `keyword`, `limit=10`, and a bearer token. Return an array under `items` or `data.items`. Each note needs a stable `id` or `note_id`, plus `title`, `desc`, or `text`. Optional fields include `author`, `url`, and `published_at` in Unix seconds or milliseconds.
 
-## 数据源和授权
+Personal search adapters typically fetch one page of up to ten posts per source. Results represent a sample. Repeated source IDs within a monitor refresh interaction counts and add new comments without duplicating posts. Counter updates alone do not trigger another analysis or notification.
 
-在平台批准的用途、查询频率和留存范围内使用。在页面保存个人凭证后，进入「新建监控」，选择一个或多个平台，保存后点「立即采集」。数据源页仅检查配置状态，实际访问权限以执行结果为准。凭证未配置、额度耗尽和授权失败会分别显示，其他可用平台仍会执行。不会自动切换到网页抓取。
+## Import authorized data
 
-| 来源 | 官方入口 | 服务端配置和范围 |
-| --- | --- | --- |
-| 抖音 | [视频搜索](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/douyin-search-capability/aweme-dy-video-search/) | 申请 `aweme.dy.video_search`，提供有效的 `DOUYIN_DEVICE_ID` 和 `DOUYIN_CLIENT_TOKEN`，或提供设备 ID 与 `DOUYIN_CLIENT_KEY`、`DOUYIN_CLIENT_SECRET`。使用视频标题、接口提供的文本和原始链接。 |
-| 知乎 | [站内搜索](https://developer.zhihu.com/docs?key=zhihu_search) | 设置 `ZHIHU_ACCESS_SECRET`，后端以 Bearer 和秒级时间戳鉴权。按创建时间降序查询问题、回答、文章，保留平台返回的作者和溯源链接。 |
-| 小红书 | [授权范围](https://openaccount.xiaohongshu.com/docs/scope) | 需要提供已获授权的笔记检索服务地址 `XIAOHONGSHU_SEARCH_URL` 和访问令牌 `XIAOHONGSHU_ACCESS_TOKEN`。也可在个人设置填写令牌，或导入授权 JSON。 |
-| 微博 | [开放平台快速入门](https://open.weibo.com/cli/quickstart) · [官方 CLI 命令](https://www.npmjs.com/package/@weibo-ai/weibo-cli) | 开通博文搜索服务。服务端通过 `WEIBO_CLI` 指定官方客户端。新账号在设置页填写个人 CLI 令牌。保留服务端权限的旧账号还可以使用服务端 CLI 登录或 `WEIBO_CLI_TOKEN`。后端执行 `weibo search statuses/limited --q=关键词 --output json`。 |
-
-**小红书检索适配协议**由本项目定义。请将已有授权数据服务映射到以下格式。服务端向配置的 HTTPS 地址发送 GET 请求，查询参数为 `keyword` 和 `limit=10`，请求头为 `Authorization: Bearer <token>`。返回 `items` 或 `data.items`，每条记录提供稳定的 `id` 或 `note_id`，以及 `title`、`desc` 或 `text`。可选字段为 `author`、`url`、`published_at`（Unix 秒或毫秒）。例如
-
-```json
-{"items":[{"note_id":"sample-1","title":"海岬耳机体验","desc":"通勤时降噪效果不错。"}]}
-```
-
-抖音自管令牌优先。使用应用密钥时会请求并在当前进程缓存令牌，重复签发可能影响同一应用的其他进程。已有统一令牌管理时请使用自管令牌。微博的 CLI 登录、平台服务开通和搜索可见范围需要在目标账号上确认。
-
-每次每个平台只取一页，最多处理 10 条。结果是搜索样本，无法代表全平台发文量。任务独立去重，键为任务 ID、平台与来源内容 ID。同一内容重复返回时保留首次原文和采集时间，刷新返回的互动数，处理新评论。仅更新互动数不会导致重新分析或告警。相同内容命中不同任务时分开记录。
-
-## 监控与分析
-
-在动态列表或详情中，将鼠标移到「情感」或「风险等级」旁的说明图标上，查看判断依据。手机上可点按图标，键盘用户可用 Tab 聚焦。情感描述原文的态度，综合风险还会考虑已采评论和负面评论突增，所以中性原文也可能触发预警。
-
-- 每个任务对应一个关键词。不同语种的搜索词可分别建任务。变更查询词时创建新任务，避免混合历史数据。
-- 新任务默认手动采集。开启定时后首次运行在下次调度扫描时触发，间隔可设为 15–1440 分钟。服务每 30 秒扫描一次，到期任务顺序执行。任务执行期间使用数据库租约阻止重复运行。进程离线期间不补采。
-- 规则模式使用中英日词表和文字特征估计语言、情感、话题和风险，摘要为原文摘录。混合语言、否定、反讽及其他语种的结果可能不准确。
-- 可选 [Ollama](https://docs.ollama.com/api/chat) 分析。选择支持结构化输出的模型，并确认有权将内容发送到该服务。每条最多发送前 5000 个字符，任务的摘要语言与界面语言相互独立。
-- 模型超时、结构不合要求或单批推理超出时间预算时，剩余内容改用规则分析并标明分析方式。模型低估明确投诉或事故关键词时，保留模型摘要并上调风险，标记为待复核。分析结果只用于筛选，需查看原文后判断。
-- 风险分为 0 常规、1 不满、2 投诉或故障、3 严重安全事件线索。默认 2 级及以上触发站内预警。阈值调整只影响后续新记录和评论风险升级。打开的看板每 30 秒刷新，可在预警中心筛选未读并查看详情。需要外部通知时可开启[定时推送](#定时推送)。
-- 图表按 UTC 采集日汇总，统计范围为最近 7、14、30 或 90 天。筛选会同时作用于统计和明细。CSV 导出所选范围内全部匹配记录，使用 UTF-8 BOM，表头跟随界面语言，枚举值使用稳定代码。打印报告包含当前图表和当前页明细。任务删除会删除关联记录与预警。
-
-### 导入授权数据
-
-可选字段 `likes`、`comments`、`shares`、`favorites` 依次对应点赞、评论、转发和收藏。填写非负整数，未知项请省略或填 `null`。
-
-新建任务后，选择「导入 JSON」，可下载模板。每批 1–30 条，`source` 必须属于已选平台，`external_id` 是稳定的字符串。可选 `published_at` 使用秒级 Unix 时间戳。已知发布属地时可填写 `region`，例如 `广东省`。知乎的来源 ID 格式为 `ContentType:ContentID`。导入会使用当前分析设置，详情页与导出文件均标记数据来源。
+Choose **Import JSON** on a monitor or send a JSON array to `POST /api/v1/monitors/{mid}/import` using `Authorization: Bearer <token>`. Replace `{mid}` with the monitor ID. Each batch accepts 1–30 posts from the monitor’s selected sources. Keep external IDs stable across imports. Use Unix seconds for `published_at`.
 
 ```json
 [
-  {"source":"douyin","external_id":"demo-video-1","region":"广东省","likes":38,"comments":8,"shares":4,"favorites":6,"text":"我在杭州试了这款耳机，音质很棒。",
-   "comment_items":[{"external_id":"c1","text":"试戴很舒服。","likes":7,"author":"体验者"},
-                    {"external_id":"c2","parent_id":"c1","text":"我遇到过一次连接故障。","likes":3}]},
-  {"source":"zhihu","external_id":"Answer:demo-2","text":"I requested a refund for a broken product."},
-  {"source":"xiaohongshu","external_id":"demo-note-4","text":"海岬耳机佩戴舒适。"},
-  {"source":"weibo","external_id":"demo-post-3","text":"イヤホンのデザインが好きです。"}
+  {
+    "source": "douyin",
+    "external_id": "video-1042",
+    "text": "My Harbor Audio earbuds fit well on long train rides.",
+    "region": "Guangdong",
+    "likes": 38,
+    "comments": 8,
+    "shares": 4,
+    "favorites": 6,
+    "comment_items": [
+      {"external_id": "c1", "text": "The sound is clear.", "likes": 7},
+      {"external_id": "c2", "parent_id": "c1", "text": "My left earbud stopped charging."}
+    ]
+  }
 ]
 ```
 
-评论明细使用 `comment_items`，每条动态最多 100 条评论，每批最多 500 条。每条评论必填稳定字符串 `external_id` 和正文 `text`，可选 `parent_id` 引用同一动态下的评论。可提供 `published_at` 秒级时间、`likes` 和 `author`。缺少原评论时仍可导入回复。相同评论 ID 保留首次正文，更新点赞数。常见长号码及邮箱会做基础遮盖，导入前仍需自行核对个人信息。
+Use `comments` for the platform total and `comment_items` for the records you have permission to import. A post can include up to 100 comments and a batch up to 500. Each comment requires an ID and text. Add `parent_id` for replies. Omit unknown counters or set them to `null`. Review personal information before importing.
 
-如需通过 API 导入，向 `POST /api/v1/monitors/{mid}/import` 提交上述 JSON 数组，将 `{mid}` 替换为个人任务编号。请求头使用 `Authorization: Bearer <token>`，每批数据需符合上述条数限制。
+## Production deployment
 
-## 部署与维护
+The application uses FastAPI and serves the dashboard directly. See [requirements.txt](requirements.txt) for dependencies and [.env.example](.env.example) for configuration names.
 
-生产环境设置 `ENVIRONMENT=production`、至少 32 字符的 `SECRET_KEY` 以及数据库连接。`DATABASE_URL` 优先，其次为 `POSTGRES_SERVER`、`POSTGRES_PORT`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`。PostgreSQL 使用 `postgresql+psycopg`，在部署前备份并应用已有 Alembic 迁移。
+- Set `ENVIRONMENT=production`, a random `SECRET_KEY` of at least 32 characters, and a PostgreSQL connection. `DATABASE_URL` takes precedence over the individual `POSTGRES_*` settings. Use the `postgresql+psycopg` driver. Back up the database and apply the Alembic migrations before upgrading.
+- Keep a persistent `WAVES_CONFIG_KEY` for encrypted credentials. Share it across service instances and back it up separately from the database. Losing the key requires users to enter credentials again.
+- Serve the application over HTTPS behind a trusted reverse proxy. Configure `PUBLIC_APP_URL` for team notification links. Limit request size and rate. Public registration is disabled by default in production. Use controlled invitations or temporarily enable `ALLOW_REGISTRATION` for initial enrollment.
+- Use `GET /api/v1/users/me` to look up account IDs for `ADMIN_USER_IDS`. Team administrators and leads need an authenticator in production.
+- Run the scheduler in one process. Set `SCHEDULER_ENABLED=false` on additional web instances sharing the same database and keys. Use `/health` for service checks, `/docs` for the interactive API, and `/api/v1/openapi.json` for the schema.
 
-生产环境应在可信反向代理后使用 HTTPS，限制请求体大小、请求频率与账号来源。使用服务端默认凭证的账号共享对应平台额度。生产环境默认禁用公开注册，可在受控环境下临时设置 `ALLOW_REGISTRATION=true` 创建初始账号。登录后通过 `GET /api/v1/users/me` 获取用户 ID，在 `ADMIN_USER_IDS` 中用 JSON 数组配置管理员。管理员可查看和启停用户，监控任务依然只对创建者可见。
-
-团队通知的站内链接由 `PUBLIC_APP_URL` 生成，请填写实际对外的 HTTPS 地址。生产环境需要为团队管理员和主管配置动态验证码，妥善保存 `WAVES_CONFIG_KEY`。
-
-建议使用一个进程执行调度。额外的 Web 实例设置 `SCHEDULER_ENABLED=false` 并共享数据库、密钥。配置 `SENTRY_DSN` 时另行安装 `sentry-sdk`。迁移目录已经初始化，无需重新生成 Alembic 配置。
-
-服务部署后，可通过 `/docs` 查看交互式 API 文档，`/api/v1/openapi.json` 获取接口定义，`/health` 检查服务状态。
-
-## 许可证
+## License
 
 MIT
