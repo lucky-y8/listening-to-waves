@@ -121,7 +121,6 @@ export function discussion({api,esc,time,toast,dialog,modal,options,refresh,hand
         <label>${t('monthlyCalls')}<input type="number" name="quota" required min="1" max="10000000" value="${row?.quota||1000}"></label></div>
         <button class="primary">${t('save')}</button>
       </form>`:`<small>${t('needFeed')}</small>`}`)
-      modal.scrollTop=0
       for(const b of modal.querySelectorAll('[data-pick]')) b.onclick=()=>render(b.dataset.pick)
       const toggle=modal.querySelector('[data-auto]')
       toggle.onchange=()=>handle(async()=>{

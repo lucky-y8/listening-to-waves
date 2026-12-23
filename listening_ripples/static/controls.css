@@ -33,6 +33,30 @@ a:hover {color:var(--text)}
 button.danger,dialog [role=status] {color:var(--red)}
 button.danger:hover:not(:disabled) {color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
 :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+/* Keep the title and close action outside the scrolling form. */
+.modalFrame[open] {
+  --modal-pad:clamp(18px,4.5vw,26px);
+  display:flex;flex-direction:column;overflow:hidden;padding:0;
+}
+.modalHead {
+  flex:none;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;
+  padding:16px var(--modal-pad) 12px;border-bottom:1px solid var(--hairline);
+}
+.modalHead h2 {min-width:0;overflow-wrap:anywhere}
+.modalHead button {flex:none}
+.modalBody {
+  --thumb:color-mix(in srgb,var(--accent) 44%,var(--surface));
+  min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:16px;
+  margin:0 5px 10px 0;
+  padding:16px calc(var(--modal-pad) - 5px) calc(var(--modal-pad) - 10px) var(--modal-pad);
+  scrollbar-width:thin;scrollbar-color:var(--thumb) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .modalBody {scrollbar-width:auto;scrollbar-color:auto}
+  .modalBody::-webkit-scrollbar {width:6px;height:6px}
+  .modalBody::-webkit-scrollbar-thumb {background:var(--thumb);border-radius:8px}
+  .modalBody::-webkit-scrollbar-thumb:hover {background:var(--accent)}
+}
 .picker {justify-content:space-between;text-align:left;font-weight:400;gap:14px;max-width:100%}
 .picker span {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .picker svg {flex:none;color:var(--accent);transition:transform .16s}

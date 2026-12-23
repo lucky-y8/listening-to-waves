@@ -274,7 +274,8 @@ function selector(name,title,entries) {
   return `<select aria-label="${t(title)}" data-filter="${name}">${options({'':t(title)},filters[name]||'')}${options(entries,filters[name])}</select>`
 }
 function dialog(name,html) {
-  modal.innerHTML=`<div class="panelHead"><h2>${t(name)}</h2>${btn('close','close','close','plain',true)}</div>${html}<div role="status"></div>`
+  modal.innerHTML=`<div class="modalHead"><h2 id="modalTitle">${t(name)}</h2>${btn('close','close','close','plain',true)}</div>
+    <div class="modalBody">${html}<div role="status"></div></div>`
   enhanceControls(modal)
   modal.showModal()
 }
@@ -318,7 +319,6 @@ async function hourPosts(hour,metric,offset=0,source=null) {
       <button type="button" data-shift="1" ${offset+limit>=result.total?'disabled':''}>${t('nextPage')}</button>
     </footer>`:''}
   </div>`)
-  modal.scrollTop=0
   for(const b of modal.querySelectorAll('[data-shift]'))
     b.onclick=()=>handle(()=>hourPosts(hour,metric,offset+limit*Number(b.dataset.shift),b))
 }
@@ -337,7 +337,6 @@ async function details(i) {
     ${m.alert_id&&data.team?`<button data-action="${data.team.cases[m.alert_id]?'teamCase':'shareCase'}" data-id="${m.alert_id}">${data.team.cases[m.alert_id]?t('teamQueue'):t('shareCase')}</button>`:''}
     <footer>${m.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(m.url)}">${t('link')} ↗</a>`:''}
     ${m.alert_id?(m.read_at?t('read'):`<button class="primary" data-action="read" data-id="${m.alert_id}">${t('mark')}</button>`):''}</footer>`)
-  modal.scrollTop=0
   await talk.read(modal.querySelector('.discussion'),path()+'/posts/'+m.id,m)
 }
 function teamHash(){

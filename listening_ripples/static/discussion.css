@@ -42,7 +42,6 @@ dialog:has(.discussion) {width:min(635px,94vw)}
 #feedSettings button.primary {margin-top:4px}
 #feedSettings p,#feedSettings .talkHead {margin-block:0}
 @media(max-width:550px) {
-  dialog:has(.discussion) {padding:18px}
   .discussion .feedOrder button {padding:4px}
   .feed .feedHeading {gap:4px}
   .feedHeading .feedOrder button {font-size:12px;padding-inline:6px}

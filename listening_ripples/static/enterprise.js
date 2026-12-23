@@ -9,7 +9,7 @@ root.innerHTML=`<link rel="stylesheet" href="/enterprise.css">
   <nav aria-label="项目功能"></nav>
   <main><header><div><small id="scope"></small><h1>团队协作</h1></div><div id="tools"></div></header>
     <section id="content" aria-live="polite">正在加载…</section></main>
-  <dialog aria-labelledby="title"></dialog><div id="message" role="status" hidden></div>`
+  <dialog class="modalFrame" aria-labelledby="title"></dialog><div id="message" role="status" hidden></div>`
 const $=q=>root.querySelector(q), box=$('dialog'), main=$('#content')
 const esc=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]))
 const roles={admin:'企业管理员',lead:'项目主管',agent:'值班员',analyst:'分析师',viewer:'只读成员',auditor:'审计员'}
@@ -70,10 +70,14 @@ async function request(path,body,method=body===undefined?'GET':'POST',headers={}
   return blob?res.blob():res.json()
 }
 function modal(title,html,save,label='保存'){
-  box.innerHTML=`<header><h2 id="title">${esc(title)}</h2>${button('close','关闭')}</header><form>${html}<p role="status" class="red"></p>${save?`<button class="primary">${label}</button>`:''}</form>`
+  box.innerHTML=`<header class="modalHead"><h2 id="title">${esc(title)}</h2>${button('close','关闭')}</header>
+    <form class="modalBody">${html}<p role="status" class="red"></p>${save?`<button class="primary">${label}</button>`:''}</form>`
   enhanceControls(box)
-  if(!box.open)box.showModal()
-  box.scrollTop=0
+  if(!box.open){
+    box.showModal()
+    // Page selectors cannot see an open dialog inside this shadow root.
+    host.setAttribute('data-modal-open','')
+  }
   const f=box.querySelector('form')
   f.onsubmit=async e=>{
     e.preventDefault()
@@ -91,7 +95,11 @@ function modal(title,html,save,label='保存'){
     }catch(e){fail(e)}finally{submit.disabled=false}
   }
 }
-box.addEventListener('close',()=>{if(!box.open)box.replaceChildren()})
+box.addEventListener('close',()=>{
+  if(box.open)return
+  host.removeAttribute('data-modal-open')
+  box.replaceChildren()
+})
 async function start(prefer){
   if(!token())return login()
   directory=await request('!/projects')

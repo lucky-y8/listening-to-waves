@@ -45,9 +45,8 @@ tr:hover td{background:var(--hover)}
 .chart{display:flex;gap:10px;align-items:stretch;padding:12px 0 0;overflow:auto}
 .chart div{flex:1;min-width:41px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px}
 .chart i{background:var(--gradient);width:68%;max-width:54px;border-radius:6px 6px 0 0;min-height:2px}
-dialog{background:var(--surface);color:inherit;width:min(590px,94vw);max-height:90dvh;overflow:auto;border:0;padding:24px;border-radius:16px}
+dialog{background:var(--surface);color:inherit;width:min(590px,94vw);max-height:90dvh;border:0;border-radius:16px}
 dialog::backdrop{background:rgb(3 9 18 / 60%);backdrop-filter:blur(4px)}
-dialog header{margin-bottom:14px}
 dialog form{gap:13px}
 dialog article{margin:10px 0;padding:14px}
 pre,.wrap{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%;font-size:14px;line-height:1.65;font-family:inherit}

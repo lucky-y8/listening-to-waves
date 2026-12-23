@@ -488,10 +488,10 @@ time {font-family:var(--digits)}
 .empty.first div {display:flex;justify-content:center;gap:12px;margin-top:25px;flex-wrap:wrap}
 
 /* Details, source forms and monitoring rules */
-dialog {border:0;border-radius:18px;width:min(460px,94vw);padding:26px;max-height:92dvh;background:var(--surface);color:var(--text);scrollbar-width:thin}
+html:has(dialog[open],#teamPanel[data-modal-open]) {overflow:hidden;scrollbar-gutter:stable}
+dialog {border:0;border-radius:18px;width:min(460px,94vw);max-height:92dvh;background:var(--surface);color:var(--text);scrollbar-width:thin}
 dialog::backdrop {background:rgb(3 9 18 / 60%);backdrop-filter:blur(4px)}
-dialog .panelHead {margin-bottom:16px}
-.confirmAction {width:min(400px,94vw)}
+.confirmAction {width:min(400px,94vw);padding:26px}
 .confirmAction p {margin:0 0 22px;color:var(--text);font-size:15px}
 .confirmAction>div {display:flex;gap:10px;justify-content:flex-end}
 dialog p {font-size:13px;margin:10px 0 16px;line-height:1.7;overflow-wrap:anywhere}
@@ -732,7 +732,7 @@ dialog [role=status].testSuccess {color:var(--green)}
   .provider .source {font-size:13px;gap:7px}
   .connection {font-size:11px;gap:5px}
   .configButton {min-width:54px;padding-inline:8px}
-  dialog {padding:18px}
+  .confirmAction {padding:18px}
   .checks {gap:6px}
   .checks label {padding:11px 7px}
   .checks input {right:5px;top:5px;width:12px;height:12px}
