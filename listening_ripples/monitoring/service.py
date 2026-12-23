@@ -6,12 +6,15 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from listening_ripples.models.monitoring import AccountSettings, Alert, Mention, Monitor, PendingPush, PushChannel
+from listening_ripples.models.monitoring import AccountSettings, Alert, Mention, Monitor, PendingPush, PendingReport, PushChannel
 from listening_ripples.models.users import User
-from . import sources
+from . import connectors, discussion, semantic, sources
+from listening_ripples.models.monitoring import Connector
 from .analysis import analyze, rules
-from .demo import sample_rows
+from .engagement import COUNTERS
+from .matching import excerpt, keyword_level
 from .preferences import effective
+from .regions import mentioned_places
 from .schemas import Post
 
 
@@ -20,61 +23,93 @@ def now() -> int:
 
 
 async def owned(db: AsyncSession, owner_id: int, mid: int) -> Monitor:
-    monitor = await db.scalar(select(Monitor).where(Monitor.id == mid, Monitor.owner_id == owner_id))
+    monitor = await db.scalar(select(Monitor).where(Monitor.id == mid, Monitor.owner_id == owner_id, ~Monitor.demo))
     if not monitor:
         raise HTTPException(404, "not_found")
     return monitor
 
 
-async def store(db, monitor, prepared):
+async def store(db, monitor, prepared, vectors=(), threads=None, stamp=None):
     mentions = []
     for post, timestamp, result, method, origin in prepared:
         mentions.append(Mention(
             monitor_id=monitor.id, origin=origin, collected_at=timestamp, method=method,
-            **post.model_dump(mode="json"), **result.model_dump(),
+            keyword_level=keyword_level(monitor.keyword, post.text, origin),
+            places=mentioned_places(post.text),
+            interaction_at=timestamp if any(getattr(post, k) is not None for k in COUNTERS) else None,
+            **post.model_dump(mode="json", exclude={"comment_items"}), **result.model_dump(),
         ))
     db.add_all(mentions)
     await db.flush()
+    if vectors:
+        for item, vector in zip(mentions, vectors, strict=True):
+            vector.mention_id = item.id
+            db.add(vector)
+    for item in mentions:
+        discussion.snapshot(db, item, {}, item.collected_at, first=True)
+        if threads and (item.source, item.external_id) in threads:
+            await apply_comments(db, item, threads.pop((item.source, item.external_id)), stamp)
+    if monitor.auto_brief and not monitor.demo:
+        for item in mentions:
+            if item.risk >= monitor.threshold:
+                item.brief_due = stamp or now()
     db.add_all([Alert(mention_id=item.id) for item in mentions if item.risk >= monitor.threshold])
     if monitor.demo or not mentions:
         return
+    # Only monitors explicitly linked by the owner create project sync work.
+    from listening_ripples.business.bridge import queue_linked
+    await queue_linked(db,monitor,mentions)
+    await enqueue(db, monitor, mentions)
+
+
+async def apply_comments(db, item, group, stamp):
+    comments, expiry, origin, stats = group
+    n, raised = await discussion.merge(db, item, comments, stamp, origin, expiry)
+    stats["comments_added"] = stats.get("comments_added", 0) + n
+    return raised
+
+
+async def enqueue(db, monitor, mentions, *, escalation=False):
     # Queue in the same transaction as the new mentions. Lock in a fixed order
     # so a concurrent destination change can discard the old queue atomically.
-    channels = await db.execute(select(PushChannel.id, PushChannel.alerts_only).where(
+    channels = await db.execute(select(PushChannel).where(
         PushChannel.owner_id == monitor.owner_id, PushChannel.enabled
     ).order_by(PushChannel.id).with_for_update())
-    for channel_id, alerts_only in channels:
-        db.add_all([PendingPush(channel_id=channel_id, mention_id=item.id)
-                    for item in mentions if not alerts_only or item.risk >= monitor.threshold])
+    for channel in channels.scalars():
+        for item in mentions:
+            excluded = channel.alerts_only and (item.risk < monitor.threshold or item.risk not in channel.risk_levels)
+            for queue in ([PendingPush, PendingReport] if channel.report_at else [PendingPush]):
+                existing = await db.get(queue, (channel.id, item.id)) if escalation else None
+                if excluded:
+                    if existing:
+                        await db.delete(existing)
+                    continue
+                if existing:
+                    existing.batch = 0
+                else:
+                    db.add(queue(channel_id=channel.id, mention_id=item.id))
 
 
-async def create_demo(db: AsyncSession, owner_id: int, locale: str):
-    existing = await db.scalar(select(Monitor).where(Monitor.owner_id == owner_id, Monitor.demo))
-    if existing:
-        return existing
-    stamp = now()
-    monitor = Monitor(owner_id=owner_id, keyword={"zh": "海岬耳机", "en": "Cape Audio",
-                      "ja": "岬イヤホン"}[locale], sources=list(sources.configured()), demo=True,
-                      enabled=False, locale=locale, interval_minutes=60, threshold=2,
-                      next_run=stamp, last_run=stamp)
-    db.add(monitor)
-    await db.flush()
-    await store(db, monitor, [(post, ts, rules(post.text), "rules", "demo")
-                              for post, ts in sample_rows(stamp)])
-    await db.commit()
-    return monitor
-
-
-async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | None, cfg):
+async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | None, cfg, prefs):
     results = {}
     posts = []
+    grants = {}
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
         if imported is None:
             for source in monitor.sources:
                 try:
-                    batch = await sources.fetch(client, source, monitor.keyword, cfg)
+                    grant = await db.get(Connector, (monitor.id, source))
+                    partial = False
+                    if grant and grant.status != "removed":
+                        grants[source] = grant
+                        batch, partial = await connectors.pull(db, client, monitor, grant)
+                    else:
+                        await db.commit()
+                        batch = await sources.fetch(client, source, monitor.keyword, cfg)
                     posts.extend(batch)
                     results[source] = {"status": "ok", "received": len(batch), "added": 0}
+                    if partial:
+                        results[source]["partial"] = True
                 except sources.SourceError as exc:
                     results[source] = {"status": str(exc), "received": 0, "added": 0}
         else:
@@ -82,18 +117,37 @@ async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | Non
             results["import"] = {"status": "ok", "received": len(posts), "added": 0}
 
         # Don't pay for inference on an existing or repeated result.
-        existing = await db.execute(select(Mention.source, Mention.external_id).where(
+        existing = await db.execute(select(Mention.source, Mention.external_id, Mention.id).where(
             Mention.monitor_id == monitor.id,
             Mention.external_id.in_([p.external_id for p in posts]),
         ))
-        seen = set(existing.tuples().all())
+        seen = {(source, eid): mid for source, eid, mid in existing}
         await db.commit()
-        fresh = []
+        updates = {}
+        threads = {}
+        fresh = {}
+        origin = "import" if imported is not None else "api"
+        required_level = 2 if monitor.exact_match else int(origin == "api")
         for post in posts:
+            if required_level and keyword_level(monitor.keyword, post.text, origin) < required_level:
+                info = results["import" if imported is not None else post.source]
+                info["filtered"] = info.get("filtered", 0) + 1
+                continue
             key = (post.source, post.external_id)
-            if key not in seen:
-                seen.add(key)
-                fresh.append(post)
+            if post.comment_items:
+                grant = grants.get(post.source)
+                expiry = min(grant.expires, now() + grant.days * 86400) if grant else now() + 90 * 86400
+                group = threads.setdefault(key, ([], expiry, "feed" if grant else "import",
+                                                  results["import" if imported is not None else post.source]))
+                group[0].extend(post.comment_items)
+            counters = {k: getattr(post, k) for k in COUNTERS if getattr(post, k) is not None}
+            if key in seen:
+                if counters or post.comment_items:
+                    updates.setdefault(seen[key], {}).update(counters)
+            elif key in fresh:
+                fresh[key] = fresh[key].model_copy(update=counters)
+            else:
+                fresh[key] = post
                 results["import" if imported is not None else post.source]["added"] += 1
 
         # Leave time for persistence even if the local model is slow or cold.
@@ -104,15 +158,28 @@ async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | Non
             async with limit:
                 try:
                     result, method = await asyncio.wait_for(
-                        analyze(client, post.text, monitor.locale, cfg),
+                        analyze(client, post.text, monitor.locale, cfg,
+                                deepseek=bool(prefs and prefs.model in ("@deepseek", "@custom"))),
                         timeout=max(0, deadline - time.monotonic()),
                     )
                 except asyncio.TimeoutError:
                     result, method = rules(post.text), "fallback"
-                return post, now(), result, method, "import" if imported is not None else "api"
+                if prefs and prefs.model == "@custom":
+                    method = method.replace("deepseek", "custom")
+                if method in ("rules", "fallback"):
+                    context = excerpt(post.text, monitor.keyword, monitor.exact_match)
+                    if context:
+                        result.summary = " ".join("".join(context.values()).split())[:400]
+                return post, now(), result, method, origin
 
-        prepared = await asyncio.gather(*(process(post) for post in fresh))
-        return results, prepared
+        prepared = await asyncio.gather(*(process(post) for post in fresh.values()))
+        vectors = []
+        if fresh and prefs and prefs.semantic:
+            vectors = await semantic.group(db, client, cfg, monitor.id, [p.text for p in fresh.values()], now())
+            for result in results.values():
+                if result["added"]:
+                    result["semantic"] = "ok" if vectors else "unavailable"
+        return results, prepared, vectors, updates, threads
 
 
 async def collect(db: AsyncSession, owner_id: int, mid: int, *,
@@ -126,8 +193,8 @@ async def collect(db: AsyncSession, owner_id: int, mid: int, *,
     )
     if scheduled:
         claim = claim.where(Monitor.enabled, Monitor.next_run <= stamp,
-                            Monitor.owner_id.not_in(select(AccountSettings.owner_id).where(
-                                ~AccountSettings.scheduled)))
+                            Monitor.owner_id.in_(select(AccountSettings.owner_id).where(
+                                AccountSettings.scheduled)))
     monitor = await db.scalar(claim.values(lease_until=lease).returning(Monitor)
                               .execution_options(populate_existing=True))
     if not monitor:
@@ -142,7 +209,7 @@ async def collect(db: AsyncSession, owner_id: int, mid: int, *,
 
     try:
         cfg = effective(row)
-        results, prepared = await asyncio.wait_for(prepare(db, monitor, imported, cfg), timeout=300)
+        results, prepared, vectors, updates, threads = await asyncio.wait_for(prepare(db, monitor, imported, cfg, row), timeout=300)
         finished = now()
         values = dict(results=results, last_run=finished, lease_until=0)
         if imported is None:
@@ -153,7 +220,27 @@ async def collect(db: AsyncSession, owner_id: int, mid: int, *,
         ).values(**values))
         if not saved.rowcount:
             raise HTTPException(409, "busy")
-        await store(db, monitor, prepared)
+        raised = []
+        if updates:
+            for item in await db.scalars(select(Mention).where(
+                    Mention.monitor_id == mid, Mention.id.in_(updates)).order_by(Mention.id).with_for_update()):
+                discussion.snapshot(db, item, updates[item.id], finished)
+                group = threads.pop((item.source, item.external_id), None)
+                if group and await apply_comments(db, item, group, finished):
+                    if item.risk < monitor.threshold:
+                        continue
+                    alert = await db.scalar(select(Alert).where(Alert.mention_id == item.id))
+                    if alert:
+                        alert.read_at = None
+                    else:
+                        db.add(Alert(mention_id=item.id))
+                    if monitor.auto_brief:
+                        item.brief_due = finished
+                    raised.append(item)
+        await store(db, monitor, prepared, vectors, threads, finished)
+        if raised:
+            await enqueue(db, monitor, raised, escalation=True)
+        await db.execute(update(Monitor).where(Monitor.id == mid).values(results=results))
         await db.commit()
         await db.refresh(monitor)
         return monitor

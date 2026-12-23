@@ -5,7 +5,8 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from listening_ripples.extensions.db_extension import AsyncSQLAlchemyExtension
 from listening_ripples.models.users import User
-from listening_ripples.users.security import verify_token
+from listening_ripples.users.security import claims
+from listening_ripples.business.models import Security
 from listening_ripples.users.crud import UserCRUD
 from listening_ripples.config import settings
 
@@ -34,12 +35,16 @@ async def get_current_user(
     )
 
     token = credentials.credentials
-    email = verify_token(token)
+    payload = claims(token)
+    email = payload.get("sub")
     if email is None:
         raise credentials_exception
 
     user = await UserCRUD.get_user_by_email(db, email=email)
     if user is None:
+        raise credentials_exception
+    state = await db.get(Security, user.id)
+    if payload.get("version", 0) != (state.version if state else 0):
         raise credentials_exception
     return user
 

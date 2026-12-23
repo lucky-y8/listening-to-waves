@@ -36,6 +36,7 @@ class UserLogin(BaseModel):
     """用户登录模型"""
     email: EmailStr
     password: str
+    code: str | None = Field(None, max_length=6)
 
 class UserResponse(UserBase):
     """用户响应模型"""

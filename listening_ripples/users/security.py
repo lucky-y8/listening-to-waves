@@ -38,13 +38,14 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
-def verify_token(token: str) -> Optional[str]:
+def claims(token: str) -> dict:
     """验证令牌并返回用户邮箱"""
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
-        email: str = payload.get("sub")
-        if email is None:
-            return None
-        return email
+        return payload
     except JWTError:
-        return None
+        return {}
+
+
+def verify_token(token: str) -> Optional[str]:
+    return claims(token).get("sub")

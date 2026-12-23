@@ -17,6 +17,7 @@ from listening_ripples.users.security import verify_password, create_access_toke
 from listening_ripples.users.dependencies import get_db, get_current_active_user, get_admin
 from listening_ripples.models.users import User
 from listening_ripples.config import settings
+from listening_ripples.business.identity import authenticate, revoke
 
 # 创建路由器
 router = APIRouter(prefix="/users", tags=["users"])
@@ -61,7 +62,7 @@ async def login_user(
 ):
     """用户登录"""
     user = await UserCRUD.get_user_by_email(db, email=user_credentials.email)
-    if not user or not await to_thread(verify_password, user_credentials.password, user.hashed_password):
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -75,12 +76,14 @@ async def login_user(
         )
 
     # 更新登录信息
+    password_ok = await to_thread(verify_password, user_credentials.password, user.hashed_password)
+    version = await authenticate(db, user, password_ok, user_credentials.code)
     await UserCRUD.update_login_info(db, user)
 
     # 创建访问令牌
     access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
-        data={"sub": user.email},
+        data={"sub": user.email, "version": version},
         expires_delta=access_token_expires
     )
 
@@ -160,6 +163,8 @@ async def deactivate_user(
         db: AsyncSession = Depends(get_db)
 ):
     """停用用户账户"""
+    if await db.get(User, user_id):
+        await revoke(db, user_id)
     user = await UserCRUD.deactivate_user(db, user_id)
     if not user:
         raise HTTPException(

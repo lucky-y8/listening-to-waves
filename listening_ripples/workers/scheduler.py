@@ -13,13 +13,16 @@ logger = logging.getLogger(__name__)
 
 
 async def run_due():
+    from listening_ripples.monitoring.discussion import expire
+    async with async_db.AsyncSessionLocal() as cleanup:
+        await expire(cleanup)
     stamp = now()
     async with async_db.AsyncSessionLocal() as db:
         tasks = (await db.execute(
             select(Monitor.id, Monitor.owner_id).join(User).where(
                 User.is_active.is_(True), Monitor.enabled, ~Monitor.demo,
                 Monitor.lease_until <= stamp, Monitor.next_run <= stamp,
-                Monitor.owner_id.not_in(select(AccountSettings.owner_id).where(~AccountSettings.scheduled)),
+                Monitor.owner_id.in_(select(AccountSettings.owner_id).where(AccountSettings.scheduled)),
             ).order_by(Monitor.next_run).limit(20)
         )).all()
 
@@ -34,10 +37,10 @@ async def run_due():
             logger.error("Monitor %s failed (%s)", mid, type(exc).__name__)
 
 
-async def schedule(job=run_due):
+async def schedule(job=run_due, delay=30):
     while True:
         try:
             await job()
         except Exception as exc:
             logger.error("Scheduler unavailable (%s)", type(exc).__name__)
-        await asyncio.sleep(30)
+        await asyncio.sleep(delay)

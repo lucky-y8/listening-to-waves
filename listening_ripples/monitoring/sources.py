@@ -1,7 +1,8 @@
-"""Small, bounded searches using only the platforms' official interfaces."""
+"""Small, bounded searches using platform interfaces and approved data providers."""
 import asyncio
 import json
 import os
+import re
 import subprocess
 import time
 from email.utils import parsedate_to_datetime
@@ -10,6 +11,8 @@ from functools import lru_cache
 import httpx
 
 from listening_ripples.config import Settings, settings
+from .engagement import counter_fields
+from .regions import post_region
 from .schemas import Post, Source
 
 DOUYIN = "https://open.douyin.com"
@@ -26,6 +29,7 @@ def configured(s: Settings = settings) -> dict[str, bool]:
         "douyin": bool(s.DOUYIN_DEVICE_ID and (
             s.DOUYIN_CLIENT_TOKEN or (s.DOUYIN_CLIENT_KEY and s.DOUYIN_CLIENT_SECRET)
         )),
+        "xiaohongshu": bool(s.XIAOHONGSHU_SEARCH_URL and s.XIAOHONGSHU_ACCESS_TOKEN),
         "zhihu": bool(s.ZHIHU_ACCESS_SECRET),
         "weibo": bool(cli and cli.is_absolute() and cli.is_file()
                       and cli.suffix.lower() not in {".cmd", ".bat"}),
@@ -82,23 +86,33 @@ def join_text(*parts):
     return "\n".join(dict.fromkeys(s.strip() for s in parts if s and s.strip()))[:20000]
 
 
-async def douyin(client, keyword, cfg):
+async def douyin_page(client, keyword, cfg, cursor=0):
     token = token_cache(cfg.DOUYIN_CLIENT_KEY, cfg.DOUYIN_CLIENT_SECRET)
     access = await token.get(client, cfg)
     payload = body(await client.get(
         DOUYIN + "/dy_open_api/v1/search/video/",
         headers={"access-token": access, "Content-Type": "application/json"},
         params={"keyword": keyword, "device_id": cfg.DOUYIN_DEVICE_ID,
-                "sort_type": 2, "count": 10, "cursor": 0},
+                "sort_type": 2, "count": 10, "cursor": cursor},
     ))
     if str(payload["err_no"]) in {"28001003", "28001008"} and access == token.value:
         token.expires = 0
     checked(payload["err_no"])
-    rows = payload["data"]["data"]["video_list"]
-    return [Post(source="douyin", external_id=str(row["item_id"]),
+    page = payload["data"]["data"]
+    rows = page["video_list"]
+    posts = [Post(source="douyin", external_id=str(row["item_id"]), region=post_region(row),
                  text=join_text(row.get("title"), row.get("high_quality_text")),
                  author=row.get("nickname"), published_at=row.get("create_time"),
-                 url=row.get("link") or None) for row in rows[:10]]
+                 url=row.get("link") or None, **counter_fields(row)) for row in rows[:10]]
+    next_cursor = page.get("cursor") if page.get("has_more") else None
+    if next_cursor is not None and (not isinstance(next_cursor, int) or next_cursor == cursor):
+        raise SourceError("invalid_cursor")
+    return posts, next_cursor, "has_more" in page
+
+
+async def douyin(client, keyword, cfg):
+    posts, _, _ = await douyin_page(client, keyword, cfg)
+    return posts
 
 
 async def zhihu(client, keyword, cfg):
@@ -110,9 +124,9 @@ async def zhihu(client, keyword, cfg):
     ))
     checked(payload["Code"])
     return [Post(source="zhihu", external_id=f"{row['ContentType']}:{row['ContentID']}",
-                 text=join_text(row.get("Title"), row.get("ContentText")),
+                 text=join_text(row.get("Title"), row.get("ContentText")), region=post_region(row),
                  author=row.get("AuthorName"), published_at=row.get("CreateTime") or row.get("EditTime"),
-                 url=row.get("Url") or None) for row in payload["Data"]["Items"][:10]]
+                 url=row.get("Url") or None, **counter_fields(row)) for row in payload["Data"]["Items"][:10]]
 
 
 def weibo(keyword: str, cfg: Settings) -> list[Post]:
@@ -146,8 +160,40 @@ def weibo(keyword: str, cfg: Settings) -> list[Post]:
         posts.append(Post(
             source="weibo", external_id=mid, text=(row.get("text_raw") or row["text"])[:20000],
             url="https://m.weibo.cn/detail/" + mid, published_at=created,
-            author=(row.get("user") or {}).get("screen_name"),
+            author=(row.get("user") or {}).get("screen_name"), region=post_region(row), **counter_fields(row),
         ))
+    return posts
+
+
+async def xiaohongshu(client, keyword, cfg):
+    """The operator supplies the HTTPS adapter for their licensed note search feed."""
+    payload = body(await client.get(
+        str(cfg.XIAOHONGSHU_SEARCH_URL), params={"keyword": keyword, "limit": 10},
+        headers={"Authorization": "Bearer " + cfg.XIAOHONGSHU_ACCESS_TOKEN.get_secret_value()},
+        follow_redirects=False,
+    ))
+    if payload.get("code") not in (None, 200, "200"):
+        checked(payload["code"])
+    rows = payload.get("data", payload)["items"]
+    if not isinstance(rows, list):
+        raise SourceError("invalid_data")
+    posts = []
+    for row in rows[:10]:
+        note = row.get("note_card") or row
+        nid = row.get("note_id") or row.get("id") or note.get("note_id")
+        if not isinstance(nid, (str, int)) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,200}", str(nid)):
+            raise SourceError("invalid_data")
+        title = note.get("title") or note.get("display_title")
+        description = note.get("desc") or note.get("text")
+        text = "\n".join(dict.fromkeys(s for s in (title, description) if s))
+        author = note.get("author") or (note.get("user") or {}).get("nickname")
+        stamp = note.get("published_at")
+        if isinstance(stamp, int) and stamp > 10**12:
+            stamp //= 1000
+        posts.append(Post(source="xiaohongshu", external_id=str(nid), text=text[:20000],
+                          author=author, published_at=stamp, region=post_region(note, row),
+                          **counter_fields(note, row),
+                          url=note.get("url") or f"https://www.xiaohongshu.com/explore/{nid}"))
     return posts
 
 
@@ -158,7 +204,7 @@ async def fetch(client: httpx.AsyncClient, source: Source, keyword: str,
     try:
         if source == "weibo":
             return await asyncio.to_thread(weibo, keyword, cfg)
-        return await {"douyin": douyin, "zhihu": zhihu}[source](client, keyword, cfg)
+        return await {"douyin": douyin, "zhihu": zhihu, "xiaohongshu": xiaohongshu}[source](client, keyword, cfg)
     except (httpx.HTTPError, OSError, subprocess.TimeoutExpired):
         raise SourceError("network_error") from None
     except (ValueError, TypeError, AttributeError, KeyError, OverflowError, IndexError):

@@ -1,5 +1,6 @@
 from logging.config import fileConfig
 import asyncio
+import json
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -18,6 +19,7 @@ from listening_ripples.extensions.db_extension import Base
 # 导入所有模型（确保 Alembic 能检测到）
 from listening_ripples.models.users import User
 from listening_ripples.models.monitoring import Monitor, Mention, Alert
+from listening_ripples.business import models as business_models
 
 # Alembic Config 对象
 config = context.config
@@ -53,6 +55,20 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def compare_schedule_defaults(ctx, inspected, column, current, default, rendered):
+    # PostgreSQL lacks an equality operator for json. Compare the two schedule
+    # arrays as JSON literals and leave all other comparisons to Alembic.
+    if (ctx.dialect.name != "postgresql" or column.table.name != "push_channel"
+            or column.name not in {"risk_levels", "weekdays"}):
+        return None
+    if current is None or rendered is None:
+        return current != rendered
+    try:
+        return json.loads(current.removesuffix("::json").strip("'")) != json.loads(rendered.strip("'"))
+    except ValueError:
+        return True
+
+
 def do_run_migrations(connection: Connection) -> None:
     """
     执行迁移的核心函数
@@ -61,7 +77,7 @@ def do_run_migrations(connection: Connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
-        compare_server_default=True,
+        compare_server_default=compare_schedule_defaults,
     )
 
     with context.begin_transaction():

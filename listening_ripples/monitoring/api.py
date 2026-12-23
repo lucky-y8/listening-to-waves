@@ -1,43 +1,45 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from listening_ripples.config import settings
-from listening_ripples.models.monitoring import AccountSettings, Alert, Mention, Monitor, PendingPush
+from listening_ripples.models.monitoring import AccountSettings, Alert, Mention, MentionVector, Monitor, PendingPush, PendingReport
 from listening_ripples.models.users import User
 from listening_ripples.users.dependencies import get_current_active_user, get_db
-from . import report, sources
+from . import report
+from .preferences import inherits, source_status
 from .schemas import Locale, MonitorInput, MonitorOut, Post
-from .service import collect, create_demo, now, owned
+from .service import collect, now, owned
 
 router = APIRouter(prefix="/monitors", tags=["monitoring"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 Owner = Annotated[User, Depends(get_current_active_user)]
 Selection = Annotated[tuple, Depends(report.filters)]
+FeedOrder = Literal["recent", "heat", "growth", "negative", "risk"]
 
 
 @router.get("")
 async def dashboard(db: DB, user: Owner):
-    monitors = await db.scalars(select(Monitor).where(Monitor.owner_id == user.id)
-                                .order_by(Monitor.demo, Monitor.id.desc()))
+    monitors = await db.scalars(select(Monitor).where(Monitor.owner_id == user.id, ~Monitor.demo)
+                                .order_by(Monitor.id.desc()))
     unread = await db.execute(
         select(Mention.monitor_id, func.count(Alert.id))
         .join(Alert, Alert.mention_id == Mention.id)
         .join(Monitor, Monitor.id == Mention.monitor_id)
-        .where(Monitor.owner_id == user.id, Alert.read_at.is_(None),
-               Mention.collected_at >= (now() // report.DAY - 89) * report.DAY)
+        .where(Monitor.owner_id == user.id, ~Monitor.demo, Mention.relevant(), Alert.read_at.is_(None),
+               func.coalesce(Mention.signal_at, Mention.collected_at) >= (now() // report.DAY - 89) * report.DAY)
         .group_by(Mention.monitor_id)
     )
     prefs = await db.get(AccountSettings, user.id)
-    status = sources.configured()
-    if prefs:
-        status["douyin"] |= bool(prefs.douyin)
-        status["zhihu"] |= bool(prefs.zhihu)
+    status = source_status(prefs)
     return dict(unread=dict(unread.all()), sources=status,
-                scheduler=settings.SCHEDULER_ENABLED and (not prefs or prefs.scheduled),
-                model=bool(prefs.model if prefs and prefs.model is not None else settings.WAVES_OLLAMA_MODEL),
+                semantic=bool(prefs and prefs.semantic),
+                scheduler=bool(settings.SCHEDULER_ENABLED and prefs and prefs.scheduled),
+                scheduler_available=settings.SCHEDULER_ENABLED,
+                model=bool(prefs.model if prefs and prefs.model is not None
+                           else inherits(prefs) and settings.WAVES_OLLAMA_MODEL),
                 monitors=[MonitorOut.model_validate(m) for m in monitors])
 
 
@@ -47,11 +49,6 @@ async def create(data: MonitorInput, db: DB, user: Owner):
     db.add(monitor)
     await db.commit()
     return monitor
-
-
-@router.post("/demo", response_model=MonitorOut)
-async def demo(db: DB, user: Owner, locale: Locale = "zh"):
-    return await create_demo(db, user.id, locale)
 
 
 async def lock_idle(db, owner_id, mid):
@@ -83,8 +80,16 @@ async def edit(mid: int, data: MonitorInput, db: DB, user: Owner):
 @router.delete("/{mid}", status_code=204)
 async def remove(mid: int, db: DB, user: Owner):
     await lock_idle(db, user.id, mid)
+    from listening_ripples.business.bridge import detach
+    await detach(db,user.id,mid)
     ids = select(Mention.id).where(Mention.monitor_id == mid)
+    await db.execute(delete(PendingReport).where(PendingReport.mention_id.in_(ids)))
     await db.execute(delete(PendingPush).where(PendingPush.mention_id.in_(ids)))
+    from listening_ripples.models.monitoring import Feedback, Snapshot, Connector
+    for table in (Feedback, Snapshot):
+        await db.execute(delete(table).where(table.mention_id.in_(ids)))
+    await db.execute(delete(Connector).where(Connector.monitor_id == mid))
+    await db.execute(delete(MentionVector).where(MentionVector.mention_id.in_(ids)))
     await db.execute(delete(Alert).where(Alert.mention_id.in_(ids)))
     await db.execute(delete(Mention).where(Mention.monitor_id == mid))
     await db.execute(delete(Monitor).where(Monitor.id == mid))
@@ -99,21 +104,28 @@ async def run(mid: int, db: DB, user: Owner):
 @router.post("/{mid}/import", response_model=MonitorOut)
 async def upload(mid: int, posts: Annotated[list[Post], Body(min_length=1, max_length=30)],
                  db: DB, user: Owner):
+    if sum(len(p.comment_items) for p in posts) > 500:
+        raise HTTPException(422, "batch_limit")
     return await collect(db, user.id, mid, imported=posts)
 
 
 @router.get("/{mid}/overview")
 async def overview(mid: int, db: DB, user: Owner, selection: Selection,
-                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
-    await owned(db, user.id, mid)
-    return await report.overview(db, mid, selection, offset, limit)
+                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
+                   hour: int | None = Query(None, ge=0, le=253402300799, multiple_of=3600),
+                   heat_metric: Literal["total", "negative", "alerts"] = "total", sort: FeedOrder = "recent"):
+    monitor = await owned(db, user.id, mid)
+    result = await report.overview(db, monitor, selection, offset, limit, hour=hour, heat_metric=heat_metric, sort=sort)
+    from listening_ripples.business.bridge import annotate
+    await annotate(db,user.id,mid,result)
+    return result
 
 
 @router.post("/{mid}/alerts/{aid}/read", status_code=204)
 async def acknowledge(mid: int, aid: int, db: DB, user: Owner):
     await owned(db, user.id, mid)
     alert = await db.scalar(select(Alert).join(Mention).where(
-        Mention.monitor_id == mid, Alert.id == aid))
+        Mention.monitor_id == mid, Mention.relevant(), Alert.id == aid))
     if not alert:
         raise HTTPException(404, "not_found")
     if alert.read_at is None:
@@ -122,9 +134,10 @@ async def acknowledge(mid: int, aid: int, db: DB, user: Owner):
 
 
 @router.get("/{mid}/report.csv")
-async def download(mid: int, db: DB, user: Owner, selection: Selection, locale: Locale = "zh"):
+async def download(mid: int, db: DB, user: Owner, selection: Selection, locale: Locale = "zh",
+                   sort: FeedOrder = "recent"):
     monitor = await owned(db, user.id, mid)
-    data = await report.export(db, monitor, selection, locale)
+    data = await report.export(db, monitor, selection, locale, sort)
     return Response(data, media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="waves-{mid}.csv"',
         "Cache-Control": "no-store",

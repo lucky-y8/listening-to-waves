@@ -167,6 +167,8 @@ async def deliver(provider, data, title, body):
                 await asyncio.to_thread(send_email, data["recipient"], title, body)
                 return "sent"
             status, raw = await asyncio.to_thread(post, *request_parts(provider, data, title, body))
+            if status in (502,503,504):
+                return "temporary"
             if status == 429:
                 return "quota"
             if 200 <= status < 300 and accepted(provider, raw):

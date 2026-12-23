@@ -37,6 +37,7 @@ class Settings(BaseSettings):
 
     WAVES_CONFIG_KEY: SecretStr | None = None
     SCHEDULER_ENABLED: bool = True
+    PUBLIC_APP_URL: HttpUrl = HttpUrl("http://127.0.0.1:30011")
     WAVES_SMTP_HOST: str | None = None
     WAVES_SMTP_PORT: int = Field(465, ge=1, le=65535)
     WAVES_SMTP_TLS: Literal["ssl", "starttls"] = "ssl"
@@ -45,15 +46,33 @@ class Settings(BaseSettings):
     WAVES_SMTP_FROM: str | None = None
     WAVES_NTFY_URL: HttpUrl = HttpUrl("https://ntfy.sh")
     WAVES_BARK_URL: HttpUrl = HttpUrl("https://api.day.app")
+    WAVES_FEED_URL: HttpUrl | None = None
     DOUYIN_DEVICE_ID: int | None = Field(None, gt=0, le=2**63 - 1)
     DOUYIN_CLIENT_TOKEN: SecretStr | None = None
     DOUYIN_CLIENT_KEY: str | None = None
     DOUYIN_CLIENT_SECRET: SecretStr | None = None
     ZHIHU_ACCESS_SECRET: SecretStr | None = None
+    XIAOHONGSHU_SEARCH_URL: HttpUrl | None = None
+    XIAOHONGSHU_ACCESS_TOKEN: SecretStr | None = None
+    WAVES_EMBEDDING_BASE_URLS: list[HttpUrl] = [
+        HttpUrl("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+        HttpUrl("https://api.openai.com/v1"),
+    ]
+    WAVES_LLM_BASE_URLS: list[HttpUrl] = [
+        HttpUrl("https://api.deepseek.com"), HttpUrl("https://api.openai.com/v1"),
+        HttpUrl("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+    ]
     WEIBO_CLI: Path | None = None
     WEIBO_CLI_TOKEN: SecretStr | None = None
     WAVES_OLLAMA_URL: HttpUrl = "http://127.0.0.1:11434/api/chat"
     WAVES_OLLAMA_MODEL: str | None = None
+    WAVES_DEEPSEEK_BASE_URL: HttpUrl = HttpUrl("https://api.deepseek.com")
+    WAVES_DEEPSEEK_MODEL: str = Field("deepseek-flash", min_length=1, max_length=128)
+    WAVES_DEEPSEEK_API_KEY: SecretStr | None = None
+    WAVES_DASHSCOPE_EMBEDDING_URL: HttpUrl = HttpUrl("https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings")
+    WAVES_DASHSCOPE_API_KEY: SecretStr | None = None
+    WAVES_EMBEDDING_MODEL: str = Field("text-embedding-v4", min_length=1, max_length=100)
+    WAVES_EMBEDDING_DIM: int = Field(1024, ge=1, le=4096)
 
     @property
     def registration_open(self) -> bool:
@@ -84,9 +103,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_deployment(self):
-        for endpoint in (self.WAVES_NTFY_URL, self.WAVES_BARK_URL):
+        for endpoint in (self.WAVES_FEED_URL, self.WAVES_NTFY_URL, self.WAVES_BARK_URL,
+                         self.WAVES_DEEPSEEK_BASE_URL, self.WAVES_DASHSCOPE_EMBEDDING_URL,
+                         *self.WAVES_LLM_BASE_URLS, *self.WAVES_EMBEDDING_BASE_URLS, self.XIAOHONGSHU_SEARCH_URL):
+            if endpoint is None:
+                continue
             if endpoint.scheme != "https" or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
-                raise ValueError("Push server URLs must use HTTPS without credentials, query or fragment")
+                raise ValueError("Service URLs must use HTTPS without credentials, query or fragment")
         if self.ENVIRONMENT != "local":
             if "SECRET_KEY" not in self.model_fields_set or len(self.SECRET_KEY) < 32:
                 raise ValueError("Set a persistent SECRET_KEY of at least 32 characters")
