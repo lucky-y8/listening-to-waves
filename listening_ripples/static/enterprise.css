@@ -1,6 +1,8 @@
 @import url('./controls.css');
 *{box-sizing:border-box}
 :host{display:block;line-height:1.6;color:var(--text);--edge:var(--hairline);margin-top:8px}
+button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.picker{white-space:nowrap}
 .teamHead,#project{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 main{padding:16px 0;width:100%;min-width:0}
 header,.line,.actions,#tools{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -29,7 +31,7 @@ section{margin-top:24px;display:grid;gap:18px;min-width:0;grid-template-columns:
 .panel,article,details{background:var(--surface);border:1px solid var(--edge);border-radius:14px;padding:20px;display:grid;gap:12px;min-width:0}
 .cards,.cols{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))}
 .cards{grid-template-columns:repeat(5,minmax(0,1fr))}.cards b{font:600 34px/1.3 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
-.cards article{gap:4px}
+.cards article{gap:4px;align-content:space-between}
 .cards article:first-child{border-top:3px solid var(--accent)}
 .actions{justify-content:flex-start}
 .pill{font-size:13px;border-radius:6px;background:var(--tint);color:var(--accent);padding:3px 8px;display:inline-block}

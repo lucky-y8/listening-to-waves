@@ -238,7 +238,7 @@ function dashboard() {
       ${btn('print','print','print','',true)}${btn('report','report','report')}
       ${view==='inbox'?btn('schedulePush','pushTitle','timer')+btn('sendNow','sendNow','run','primary'):btn('import','import','import')+btn('run',running?'running':'run','run','primary')}
     </div></section>
-    <div class="results">${view==='inbox'?btn('reportPlan','aiDaily','model','link'):''}${btn('connectors','connectors',null,'link')}${btn('linkTask',data.team?'manageLink':'teamLink',null,'link')}${data.team?`<span>${esc(data.team.name)} · ${esc(data.team.state)}</span>${btn('teamQueue','teamQueue',null,'link')}`:''}</div>
+    <div class="results">${view==='inbox'?btn('reportPlan','aiDaily','model','link'):''}${btn('connectors','connectors',null,'link')}${btn('linkTask',data.team?'manageLink':'teamLink',null,'link')}${data.team?`<span>${esc(data.team.name)} · ${esc(t(data.team.state))}</span>${btn('teamQueue','teamQueue',null,'link')}`:''}</div>
     ${result||data.excluded?`<div class="results">${result}${data.excluded?`<span>${t('hiddenOffTopic',data.excluded)}</span>`:''}${Object.values(m.results).some(r=>r.semantic==='unavailable')?`<span class="warn">${t('semanticUnavailable')}</span>`:''}</div>`:''}
     ${view==='overview'?charts(data,platforms)+regionPanel(data,geoMode,filters[geoMode]):''}
     ${view==='overview'&&data.hours?heatPanel():''}
@@ -258,7 +258,7 @@ function dashboard() {
         ${analysisLabel('level')}<span>${t('collected')} · UTC</span></div>`:''}
       ${data.items.map((item,i)=>`<button class="row" data-action="detail" data-id="${i}">
         <span class="source">${badge(item.source)}</span>
-        <span class="postSummary"><span class="snippet" dir="auto">${data.team?.states?.[item.alert_id]?`<b class="eventCount">${esc(data.team.states[item.alert_id])}</b>`:''}${item.related>1?`<b class="eventCount">${t('related',item.related)}</b>`:''}${matchedText(item)}</span>${hotFirst==='heat'?rankSummary(item):''}${rowFeedback(item,hotFirst)}</span>
+        <span class="postSummary"><span class="snippet" dir="auto">${data.team?.states?.[item.alert_id]?`<b class="eventCount">${esc(t(data.team.states[item.alert_id]))}</b>`:''}${item.related>1?`<b class="eventCount">${t('related',item.related)}</b>`:''}${matchedText(item)}</span>${hotFirst==='heat'?rankSummary(item):''}${rowFeedback(item,hotFirst)}</span>
         ${rankCell(item)}
         <span class="pill ${item.sentiment}">${t(item.sentiment)}</span>
         <span class="risk risk${item.risk}">${item.alert_id&&!item.read_at?'<i class="dot"></i>':''}${t('risk'+item.risk)}</span>
@@ -353,12 +353,12 @@ function openTeam(project,caseId,tab='home'){
 async function linkTask(){
   const {projects}=await api('/api/v2/projects')
   const available=projects.filter(p=>p.active&&['lead','admin'].includes(p.role))
-  dialog(data.team?'manageLink':'teamLink',data.team?`<p>${esc(data.team.name)} · ${esc(data.team.state)}</p>
+  dialog(data.team?'manageLink':'teamLink',data.team?`<p>${esc(data.team.name)} · ${esc(t(data.team.state))}</p>
     <p>${t('teamUnlinkNotice')}</p>
     ${btn('teamQueue','teamQueue',null,'primary')}${btn('unlinkTask','teamOff',null,'danger')}`:
     available.length?`<form id="linkTask">
     <label>${t('teamProject')}<select name="project_id">${options(Object.fromEntries(available.map(p=>[p.id,p.company+' / '+p.name])))}</select></label>
-    <label>${t('teamGroup')}<input name="team" required maxlength="40" value="值班组"></label>
+    <label>${t('teamGroup')}<input name="team" required maxlength="40" value="${t('onCallGroup')}"></label>
     <p>${t('teamLinkNotice')}</p>
     <label><input type="checkbox" required> ${t('teamConsent')}</label>
     <button class="primary">${t('teamLink')}</button></form>`:
@@ -446,9 +446,9 @@ async function action(key,id) {
         <form id="upload"><input required type="file" accept=".json,application/json" name="file"><button class="primary">${t('import')}</button></form>`)
     case 'template':
       return download(new Blob([JSON.stringify([{source:current?.sources[0]||'zhihu',
-        external_id:'example-1',region:'广东省',likes:38,comments:8,shares:4,favorites:6,text:(current?.keyword||'')+' Great product! 体验不错。',
-        comment_items:[{external_id:'c1',author:'用户 A',text:'音质很棒',likes:7},
-          {external_id:'c2',parent_id:'c1',text:'我的左耳故障了。',likes:2}]}],null,2)],{type:'application/json'}),'template.json')
+        external_id:'example-1',region:t('sampleRegion'),likes:38,comments:8,shares:4,favorites:6,text:(current?.keyword||'')+' '+t('samplePost'),
+        comment_items:[{external_id:'c1',author:t('sampleAuthor'),text:t('sampleComment'),likes:7},
+          {external_id:'c2',parent_id:'c1',text:t('sampleReply'),likes:2}]}],null,2)],{type:'application/json'}),'template.json')
     case 'print': return window.print()
     case 'report': return download(await api(path()+'/report.csv?'+query()+'&locale='+lang,'GET',undefined,true),`waves-${current.id}.csv`)
     case 'select': reset(); return refresh(id)

@@ -132,6 +132,7 @@ form label {margin:17px 0 7px}
 .signin p {margin:7px 0 32px}
 .signin form {width:100%;max-width:365px}
 .signin .primary,#upload .primary {width:100%;min-height:46px;margin-top:22px;font-size:15px}
+.signin form>.link {display:flex;margin-inline:auto}
 .signin footer {justify-content:center;color:var(--muted);margin-top:20px;gap:0}
 .repository {display:flex;align-items:center;gap:9px;min-height:44px;padding:0 12px;font-size:13px;color:var(--secondary);border-radius:var(--control-radius)}
 .repository svg {margin-left:auto;color:var(--muted)}
@@ -426,7 +427,8 @@ h3 small {font-size:12px;font-weight:500;color:var(--secondary);background:var(-
 @media print {
   .feedOrder button[aria-pressed=true] {display:inline-flex!important}
 }
-.row,.columnNames {display:grid;width:100%;align-items:center;grid-template-columns:100px minmax(70px,1fr) 110px 9% 10% 133px 15px;gap:12px;justify-items:start}
+.row:lang(en),.columnNames:lang(en) {--platform-width:116px}
+.row,.columnNames {display:grid;width:100%;align-items:center;grid-template-columns:var(--platform-width,100px) minmax(70px,1fr) 110px 9% 10% 133px 15px;gap:12px;justify-items:start}
 .columnNames {padding-bottom:11px;font-size:12px;color:var(--muted)}
 .analysisLabel {display:inline-flex;align-items:center;gap:1px;white-space:nowrap}
 button.analysisInfo {padding:0;width:24px;min-height:24px;margin-block:-3px;box-shadow:none;color:var(--muted);background:transparent;cursor:help}
@@ -611,7 +613,7 @@ dialog [role=status].testSuccess {color:var(--green)}
   nav .repository {gap:6px;padding-inline:8px}
   article,.preferenceGrid article {padding-inline:19px}
   .charts {grid-template-columns:1.45fr 1fr}
-  .row,.columnNames {grid-template-columns:85px minmax(70px,1fr) 105px 85px 85px 125px 14px;gap:8px}
+  .row,.columnNames {grid-template-columns:var(--platform-width,85px) minmax(70px,1fr) 105px 85px 85px 125px 14px;gap:8px}
   .metric {padding-inline:8%}
   .metric strong {font-size:30px}
   .spark,.meter {right:8%;width:29%}

@@ -1,5 +1,6 @@
 // Each row is a single UI concept in Simplified Chinese, English, and Japanese.
-export const locales = { zh: '简体中文', en: 'English', ja: '日本語' }
+const column = { zh: 0, en: 1, ja: 2 }
+export const locales = { en: 'English', zh: '简体中文', ja: '日本語' }
 const labels = {
   riskOrigin: ['正文风险','Post risk','本文リスク'],
   commentLevel: ['评论风险','Comment risk','コメントリスク'],
@@ -448,6 +449,22 @@ const labels = {
   already_linked: ['此任务已关联','Already linked','連携済みです'],
   project_paused: ['项目已暂停','Project paused','停止中です'],
   mfa_required: ['请先在团队协作中绑定动态验证码','Enroll a second factor in Team workspace','二段階認証を設定してください'],
+  // The project link API returns these display states in Chinese.
+  '已暂停': ['已暂停','Paused','停止中'],
+  '等待同步': ['等待同步','Waiting for sync','同期待ち'],
+  '已关联': ['已关联','Linked','連携済み'],
+  '授权或额度受限': ['授权或额度受限','Permission or quota limit','権限または上限により制限'],
+  '已同步': ['已同步','Synced','同期済み'],
+  '待认领': ['待认领','Unclaimed','未担当'],
+  '处理中': ['处理中','In progress','対応中'],
+  '待复核': ['待复核','In review','確認待ち'],
+  '已结案': ['已结案','Closed','完了'],
+  onCallGroup: ['值班组','On-call team','当番チーム'],
+  sampleRegion: ['广东省','Guangdong','広東省'],
+  samplePost: ['体验不错。','Great product!','使い心地が良いです。'],
+  sampleAuthor: ['用户 A','Reviewer A','ユーザー A'],
+  sampleComment: ['音质很棒','The sound quality is excellent.','音質がいいです。'],
+  sampleReply: ['我的左耳故障了。','My left earbud stopped working.','左のイヤホンが故障しました。'],
   team: ['团队协作','Team workspace','チーム連携'],
   manageLink: ['管理关联','Manage link','連携を管理'],
   teamLink: ['关联团队项目','Link project','チームに連携'],
@@ -470,10 +487,10 @@ const labels = {
   invitation: ['一次性邀请码','Invitation code','招待コード'],
   pageNote: ['明细仅含当前页','Details include the current page only','明細は表示中のページのみ'],
 }
-export let lang = localStorage.getItem('waves.lang') || navigator.language.slice(0, 2)
-if (!Object.hasOwn(locales, lang)) lang = 'zh'
-export function setLang(v) {
-  lang = v
-  localStorage.setItem('waves.lang', v)
+const language = value => Object.hasOwn(locales,value) ? value : 'en'
+export let lang = language(localStorage.getItem('waves.lang'))
+export function setLang(value) {
+  lang = language(value)
+  localStorage.setItem('waves.lang', lang)
 }
-export const t = (key, n) => (labels[key]?.[Object.keys(locales).indexOf(lang)] ?? key).replace('{n}', n)
+export const t = (key, n) => (labels[key]?.[column[lang]] ?? key).replace('{n}', n)
