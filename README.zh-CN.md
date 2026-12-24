@@ -118,6 +118,23 @@
 2. 选择平台和采集方式，填写该账号的授权信息、保留天数和月请求上限。滚动表单时，标题和右上角的关闭按钮始终可见。点击 **保存** 后，所选平台从下一次手动或定时采集开始使用新配置。
 3. 采集后点开一条动态，在「评论洞察」查看已采评论和回复。如果只有平台返回的评论总数，请检查采集方式是否提供评论正文，以及当前授权是否覆盖评论。
 
+### 知乎评论
+
+默认[知乎搜索接口](https://developer.zhihu.com/docs?key=zhihu_search)有时会在 `CommentInfoList` 中附带精选评论。系统在同一次检索中读取正文，无需额外请求。旧动态再次出现在搜索结果时会补入新评论，未再次命中的旧帖不会自动回填。
+
+打开动态的「评论洞察」，「已采样」表示当前保留的评论正文数量，「平台总数」取自 `CommentCount`，缺失时显示「—」。精选评论只提供正文，同一动态下相同正文只计一次。缺少发布时间的评论仍能提高风险等级，但不计入小时突增。个人搜索的评论保留 90 天，团队采集还要检查评论授权和剩余额度。
+
+<details>
+<summary>查看知乎精选评论截图</summary>
+
+![知乎评论洞察显示平台总数 168、已采样 3 条、样本情感和评论触发的风险升级](docs/screenshots/zh-zhihu-comments.png)
+
+</details>
+
+旧帖已有授权导出时，在「评论洞察 → 补充评论」下载模板，上传含 1～100 条评论的 JSON 数组。每条必填稳定的 `external_id` 和 `text`，回复填写 `parent_id`，可选填 `author`、`likes` 和秒级时间戳 `published_at`。接口 `POST /api/v1/monitors/{mid}/posts/{pid}/discussion` 使用同一格式。重复 ID 只更新点赞，风险升级可能触发已启用的推送。避免用另一个 ID 再次导入已有的精选评论。
+
+### 采集方式与权限
+
 | 选择平台与自动简报 | 滚动到底部设置额度并保存 |
 | --- | --- |
 | ![采集管理顶部的平台选项和自动简报开关](docs/screenshots/comment-connectors.png) | ![滚动到表单底部后，采集管理标题、关闭按钮和保存按钮同时可见](docs/screenshots/comment-connectors-scroll.png) |
@@ -127,6 +144,7 @@
 | 方式 | 接入条件和覆盖范围 |
 | --- | --- |
 | 抖音关键词视频及评论 | 按[关键词视频管理方案](https://open.douyin.com/platform/resource/docs/ability/search-management/video/)申请，使用已获准关键词、用户 access token 和应用 client token。分别调用[搜索](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-list/keywords-video)、[评论](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-list)与[回复](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-reply-list)。每轮最近最多 5 个视频，各取最多 20 条一级评论、前两条有回复的评论各取最多 20 条回复。与原有设备搜索分开授权，需用获批应用验证。 |
+| 知乎精选评论 | 默认使用知乎搜索凭证，自动解析本次结果中附带的精选评论。完整回复关系需通过授权数据商或导入补充。 |
 | 授权数据商 | 运维设置固定 HTTPS 地址 `WAVES_FEED_URL`，个人填写该服务签发的 Bearer token。按下文的统一格式提供动态及评论，支持四个平台。服务地址变化后需要重新保存凭证。 |
 | JSON 和导入接口 | 适合已有授权导出或自有采集流程。[导入示例](#导入授权数据)支持一级评论和回复。 |
 

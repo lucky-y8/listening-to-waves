@@ -89,6 +89,23 @@ Open **Overview** or **Alerts**, select a monitor, and choose **Collection** bel
 
 Open a post and scroll to **Discussion** for collected comments, replies, timestamps, likes, and sentiment. Switch between the most popular, newest, negative, and highest-risk comments. The history shows up to 30 snapshots. A platform may publish a comment count without granting access to comment text. If you received 10 of 168 comments and six were negative, the reported 60% applies only to those 10 comments.
 
+### Zhihu comments
+
+The default [Zhihu search API](https://developer.zhihu.com/docs?key=zhihu_search) can include selected comments in `CommentInfoList`. Waves reads the text during the same search. When an existing post appears again, new comments are merged without duplicating the post. Search provides no separate backfill for posts missing from its results.
+
+Open a post and look under **Discussion**. The first count is the retained sample. The second comes from `CommentCount`. A dash means the platform total is unknown. Search highlights supply text only, so identical text on a post counts once. Comments without timestamps can raise risk but cannot trigger an hourly spike. Personal search samples are kept for 90 days. Team collection requires separate comment permission and available quota.
+
+<details>
+<summary>View a Zhihu comment sample</summary>
+
+![Discussion showing three selected comments out of 168, sample sentiment and the risk increase.](docs/screenshots/en-zhihu-comments.png)
+
+</details>
+
+To attach an authorized export to an existing post, open **Discussion → Add comments** and download the template. Upload an array of 1–100 comments with stable `external_id` and `text`. Replies can include `parent_id`. Optional fields include `author`, `likes`, and `published_at` in Unix seconds. The same array works at `POST /api/v1/monitors/{mid}/posts/{pid}/discussion`. Reusing the same comment ID updates likes without duplicating the comment. Risk increases can trigger enabled notifications. Avoid importing a second copy of a highlight under a different ID.
+
+### Other collection options
+
 - **Douyin keyword comments** requires approved keywords, a user access token, and an application client token. Each run handles up to five videos, up to 20 top-level comments per video, and up to 20 replies for each of the first two eligible threads. See the [keyword program](https://open.douyin.com/platform/resource/docs/ability/search-management/video/), [video search](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-list/keywords-video), [comments](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-list), and [replies](https://open.douyin.com/platform/resource/docs/openapi/search-management/keywords-video-comment-management/comment-reply-list).
 - **Authorized partner feed** uses an administrator-approved HTTPS endpoint in `WAVES_FEED_URL` and an individual bearer token. The service receives `source`, `keyword`, and `limit=10` as GET parameters. Return `{"items": [...], "has_more": true}` using the [import format](#import-authorized-data). Only one page is fetched. A response exceeding the limit is rejected.
 - **Event briefs** can be generated from a post or enabled for new alerts and risk increases in **Collection**. The model receives a post summary and aggregate statistics. Comment text and nicknames stay out of the request. Disabling automatic briefs clears the monitor’s saved briefs.
