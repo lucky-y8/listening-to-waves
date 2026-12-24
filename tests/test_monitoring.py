@@ -470,6 +470,24 @@ class Monitoring(unittest.TestCase):
         self.assertFalse(self.client.get(self.url + "/overview?alerts=true").json()["total"])
         self.client.delete(self.url).raise_for_status()
 
+    def test_pipeline_checks_follow_keyword_and_comment_retention(self):
+        path = self.url + "/checks"
+        comment = dict(external_id="reply", text="冒烟")
+        posts = [dict(POST, external_id=str(i), text=text, comment_items=[comment])
+                 for i, text in enumerate(["海岬 🎧 很好", "其他产品"])]
+        self.client.post(self.url + "/import", json=posts).raise_for_status()
+        info = self.client.get(path).raise_for_status().json()
+        self.assertEqual(info["schedule"], "manual")
+        self.assertEqual(info["counts"]["imports"], 2)
+        self.assertEqual(info["counts"]["comments"], 2)
+        self.client.put(self.url, json=dict(TASK, exact_match=True)).raise_for_status()
+        info = self.client.get(path).raise_for_status().json()
+        self.assertEqual(info["counts"]["posts"], 1)
+        self.assertEqual(info["counts"]["comments"], 1)
+        self.assertEqual(info["counts"]["alerts"], 1)
+        with patch("listening_ripples.monitoring.checks.now", return_value=2147483647):
+            self.assertEqual(self.client.get(path).json()["counts"]["comments"], 0)
+
     def test_discussion_burst_push_escalation_and_dedup(self):
         import time
         now = int(time.time())
@@ -513,6 +531,10 @@ class Monitoring(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(self.client.get(self.url + "/overview").json()["items"][0]["sampled"], 2)
         self.assertNotIn("client-key", self.client.get(self.url + "/connectors").text)
+        info = self.client.get(self.url + "/checks").raise_for_status().json()
+        self.assertEqual(info["sources"]["douyin"], "budget_limit")
+        self.assertEqual(info["counts"]["comments"], 2)
+        self.assertNotIn("client-key", str(info))
         self.client.delete(url).raise_for_status()
         self.assertEqual(self.client.get(self.url + "/overview").json()["items"][0]["sampled"], 0)
 
@@ -1043,6 +1065,7 @@ class Monitoring(unittest.TestCase):
         self.assertNotIn(mid, [row["id"] for row in dashboard["monitors"]])
         self.assertNotIn(str(mid), dashboard["unread"])
         self.assertEqual(self.client.get(self.url + "/overview").status_code, 404)
+        self.assertEqual(self.client.get(self.url + "/checks").status_code, 404)
         self.assertEqual(self.client.post(self.url + "/run").status_code, 404)
         self.assertEqual(self.client.post(self.url + "/import", json=[POST]).status_code, 404)
 

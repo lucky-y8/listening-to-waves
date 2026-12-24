@@ -9,6 +9,7 @@ from listening_ripples.models.monitoring import AccountSettings, Alert, Mention,
 from listening_ripples.models.users import User
 from listening_ripples.users.dependencies import get_current_active_user, get_db
 from . import report
+from .checks import pipeline_check
 from .preferences import inherits, source_status
 from .schemas import Locale, MonitorInput, MonitorOut, Post
 from .service import collect, now, owned
@@ -94,6 +95,11 @@ async def remove(mid: int, db: DB, user: Owner):
     await db.execute(delete(Mention).where(Mention.monitor_id == mid))
     await db.execute(delete(Monitor).where(Monitor.id == mid))
     await db.commit()
+
+
+@router.get("/{mid}/checks")
+async def checks(mid: int, db: DB, user: Owner):
+    return await pipeline_check(db, await owned(db, user.id, mid))
 
 
 @router.post("/{mid}/run", response_model=MonitorOut)

@@ -1,4 +1,5 @@
 import {confirmAction,enhanceControls} from './controls.js'
+import {pipelineCheck} from './checks.js'
 import {discussion,rowFeedback} from './discussion.js'
 import {preferences} from './preferences.js'
 import {lang, locales, setLang, t} from './i18n.js'
@@ -238,7 +239,7 @@ function dashboard() {
       ${btn('print','print','print','',true)}${btn('report','report','report')}
       ${view==='inbox'?btn('schedulePush','pushTitle','timer')+btn('sendNow','sendNow','run','primary'):btn('import','import','import')+btn('run',running?'running':'run','run','primary')}
     </div></section>
-    <div class="results">${view==='inbox'?btn('reportPlan','aiDaily','model','link'):''}${btn('connectors','connectors',null,'link')}${btn('linkTask',data.team?'manageLink':'teamLink',null,'link')}${data.team?`<span>${esc(data.team.name)} · ${esc(t(data.team.state))}</span>${btn('teamQueue','teamQueue',null,'link')}`:''}</div>
+    <div class="results">${view==='inbox'?btn('reportPlan','aiDaily','model','link'):''}${btn('checks','pipelineCheck','radio','link')}${btn('connectors','connectors',null,'link')}${btn('linkTask',data.team?'manageLink':'teamLink',null,'link')}${data.team?`<span>${esc(data.team.name)} · ${esc(t(data.team.state))}</span>${btn('teamQueue','teamQueue',null,'link')}`:''}</div>
     ${result||data.excluded?`<div class="results">${result}${data.excluded?`<span>${t('hiddenOffTopic',data.excluded)}</span>`:''}${Object.values(m.results).some(r=>r.semantic==='unavailable')?`<span class="warn">${t('semanticUnavailable')}</span>`:''}</div>`:''}
     ${view==='overview'?charts(data,platforms)+regionPanel(data,geoMode,filters[geoMode]):''}
     ${view==='overview'&&data.hours?heatPanel():''}
@@ -401,6 +402,11 @@ async function action(key,id) {
       delete filters[geoMode]
       page=0
       break
+    case 'checks': {
+      const info=await api(path()+'/checks')
+      dialog('pipelineCheck',pipelineCheck(info,current,{btn,badge,time,esc}))
+      return
+    }
     case 'connectors': return talk.center(path())
     case 'hotFirst': case 'recentFirst': case 'growth': case 'negative': case 'risk':
       hotFirst=key==='hotFirst'?'heat':key==='recentFirst'?false:key
@@ -428,7 +434,7 @@ async function action(key,id) {
     case 'create': return edit()
     case 'edit': return edit(current)
     case 'detail': return details(id)
-    case 'preferences': reset(key); break
+    case 'preferences': modal.close(); reset(key); break
     case 'douyin': case 'zhihu': case 'weibo': case 'xiaohongshu': return configPage.provider(key)
     case 'embedding': return configPage.embedding()
     case 'testEmbedding': return configPage.testEmbedding()

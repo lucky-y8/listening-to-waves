@@ -564,6 +564,109 @@ class Workspace(unittest.TestCase):
         self.work(False)
         self.assertEqual(self.call("/items", who="lead"), [])
 
+    def test_monitor_pipeline_check_and_delivery(self):
+        """Only the provider responses and the final SMTP connection are simulated."""
+        import json
+        import httpx
+        from listening_ripples.workers.push import run_due_pushes
+
+        base, config = "/api/v1/monitors", "/api/v1/settings"
+        channel = config + "/push/email"
+        mid = self.call(base, {"keyword": "海岬", "sources": ["zhihu"], "exact_match": True,
+                               "threshold": 2, "enabled": True})["id"]
+        path = f"{base}/{mid}"
+        check = path + "/checks"
+        self.addCleanup(self.call, path, method="DELETE")
+        self.call(check, who="stranger", status=404)
+        initial = self.call(check)
+        self.assertEqual(initial["sources"], {"zhihu": "unconfigured"})
+        self.assertEqual(initial["counts"]["posts"], 0)
+        self.assertFalse(initial["channels"])
+        self.assertIsNone(initial["team"])
+        prefs = self.call(config)
+        self.call(config, dict(zhihu="private-source-key", scheduled=True, model="@custom",
+                               llm=dict(base_url=prefs["llm_urls"][0], model="test", api_key="test-model"),
+                               semantic=True, embedding=dict(base_url=prefs["embedding_urls"][0],
+                               model="test", api_key="test-vector", dimensions=2)), method="PATCH")
+        self.addCleanup(self.call, config, dict(zhihu=None, model=None, llm=None, embedding=None,
+                                                scheduled=False), method="PATCH")
+        self.call(path + "/team", {"project_id": self.pid}, method="PUT")
+        self.call(channel, {"credentials": {"recipient": "sink@example.org"}}, method="PUT")
+        self.addCleanup(self.call, channel, method="DELETE")
+        self.assertEqual(self.call(check)["channels"][0]["state"], "briefOff")
+        self.call(channel, {"enabled": True, "risk_levels": [1]}, method="PUT")
+        self.assertEqual(self.call(check)["channels"][0]["state"], "riskConflict")
+        plan = self.call(channel, dict(enabled=True, instant=True, risk_levels=[3],
+                                      report_at="09:00", weekdays=[1, 2, 3, 4, 5]), method="PUT")
+
+        async def respond(client, request, **kwargs):
+            url = str(request.url)
+            if request.method == "GET":
+                self.assertEqual(request.url.params["Query"], "海岬")
+                items = [dict(ContentType="article", ContentID=i, Title=title)
+                         for i, title in enumerate([BODY["text"], "无关产品", BODY["text"]])]
+                return httpx.Response(200, request=request, json={"Code": 0, "Data": {"Items": items}})
+            payload = json.loads(request.content)
+            if url.endswith("/embeddings"):
+                data = {"data": [{"index": i, "embedding": [1, 0]} for i in range(len(payload["input"]))]}
+            else:
+                self.assertTrue(url.endswith("/chat/completions"))
+                text = payload["messages"][1]["content"]
+                if text.startswith("{"):
+                    self.assertEqual(len(json.loads(text)["examples"]), 1)
+                    result = dict(overview="合并讨论", risks="待核实", follow_up="核对原文")
+                else:
+                    result = dict(summary=text, language="zh", risk=0, sentiment="neutral", topic="other")
+                data = {"choices": [{"message": {"content": json.dumps(result)}}]}
+            return httpx.Response(200, request=request, json=data)
+
+        with (
+            patch.object(httpx.AsyncClient, "send", respond),
+            patch.multiple(settings, SCHEDULER_ENABLED=True, WAVES_SMTP_HOST="127.0.0.1",
+                           WAVES_SMTP_TLS="ssl", WAVES_SMTP_FROM="sender@example.org",
+                           WAVES_SMTP_USER=None, WAVES_SMTP_PASSWORD=None),
+            patch.object(delivery.smtplib, "SMTP_SSL") as smtp,
+        ):
+            inbox = smtp.return_value.__enter__.return_value.send_message
+            self.call(path + "/run", {})
+            info = self.call(check)
+            self.assertEqual(info, self.call(check))
+            self.assertEqual(info["schedule"], "active")
+            self.assertEqual(info["sources"], {"zhihu": "configured"})
+            self.assertEqual(info["results"]["zhihu"]["filtered"], 1)
+            self.assertEqual(info["counts"], dict(posts=2, api=2, imports=0, comments=0,
+                             rules=0, fallback=0, vectors=2, alerts=2, unread=2))
+            self.assertEqual(info["channels"][0]["pending"], 2)
+            self.assertEqual(info["channels"][0]["report_pending"], 2)
+            for private in ("private-source-key", "sink@example.org", BODY["text"]):
+                self.assertNotIn(private, str(info))
+            inbox.assert_not_called()
+            self.client.portal.call(run_due_pushes)
+            self.call(path + "/run", {})
+            self.client.portal.call(run_due_pushes)
+            self.assertEqual(inbox.call_count, 1)
+            self.assertEqual(self.call(check)["results"]["zhihu"]["added"], 0)
+            self.assertEqual(self.call(check)["channels"][0]["pending"], 0)
+            self.assertEqual(self.call(check)["channels"][0]["report_pending"], 2)
+            self.work(False)
+            self.assertEqual(self.call(check)["team"], "已同步")
+            case = self.call("/alerts")["rows"][0]
+            for version, (action, extra) in enumerate([
+                ("claim", {}), ("submit", dict(note="已处理", evidence="CRM-1", outcome="resolved")),
+                ("close", dict(note="确认")),
+            ], 1):
+                self.call("/alerts/" + case["id"] + "/actions", dict(action=action, **extra),
+                          "lead" if action == "close" else "agent",
+                          headers={"If-Match": str(version), "Idempotency-Key": "pipeline-" + action})
+            with patch("listening_ripples.workers.push.now", return_value=plan["next_report"]):
+                self.client.portal.call(run_due_pushes)
+                self.client.portal.call(run_due_pushes)
+            self.assertEqual(inbox.call_count, 2)
+            mail = inbox.call_args.args[0]
+            self.assertEqual(mail["To"], "sink@example.org")
+            self.assertIn("核对原文", mail.get_content())
+            self.assertEqual(self.call(check)["channels"][0]["report_pending"], 0)
+
     def test_existing_monitor_team_opt_in(self):
         base = "/api/v1/monitors"
         mid = self.call(base, {"keyword": "海岬", "sources": ["zhihu"]})["id"]

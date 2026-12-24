@@ -193,6 +193,19 @@ header .languages {margin:0 13px 0 7px}
 .period [aria-pressed=true] {color:var(--accent);font-weight:600}
 .period [aria-pressed=true]:before {content:"";position:absolute;inset:0;z-index:-1;background:var(--tint);border-radius:inherit}
 .results {margin:-7px 0 18px;color:var(--secondary);font-size:12px}
+.pipeline {font-size:13px;color:var(--secondary);line-height:1.6;overflow-wrap:anywhere}
+.pipeline section {border-top:1px solid var(--hairline);margin-top:12px;padding-top:9px}
+.checkTop,.checkHeading,.checkLine,.checkLine b {display:flex;align-items:center;gap:7px}
+.checkTop,.checkHeading {color:var(--text);font-size:14px}
+.checkTop button,.checkHeading button {margin-left:auto;white-space:normal;flex-shrink:0;max-width:57%}
+.checkHeading svg {color:var(--accent);flex:none}
+.checkLine {justify-content:space-between;margin-top:4px}
+.checkLine b {color:var(--text);font-weight:500}
+.checkLine span {text-align:right}
+.checkStats {display:grid;grid-template-columns:repeat(4,1fr);padding:10px 2px;border-radius:var(--radius);background:var(--tint);margin:8px 0}
+.checkStats div {font-size:12px;text-align:center}
+.checkStats b {display:block;font-size:19px;font-variant-numeric:tabular-nums;color:var(--accent)}
+.pipeline small {display:block;color:var(--muted);font-size:12px}
 .results span {background:var(--soft);border-radius:6px;padding:4px 9px}
 .warn,.risk2 {color:var(--orange)}
 article,.metrics {background:var(--surface);border-radius:var(--radius);padding:22px 24px;min-width:0}
