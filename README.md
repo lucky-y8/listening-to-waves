@@ -12,11 +12,26 @@ Screenshots use fictional data. New accounts start with no monitors, credentials
 
 ## Sign in
 
-Enter your email and password, then choose **Sign in**. Enter a verification code if requested. New users can select **Create account** when registration is open, or **Join by invitation** with a one-time code. If you already have an account, sign in and join the project from **Team workspace**.
+Enter your email and password and select **Sign in**. If you enabled two-factor authentication, enter the code from your authenticator. Existing accounts can accept a project invitation from **Team workspace**.
 
 ![Waves sign-in screen with the language selector, email and password fields, and an invitation link.](docs/screenshots/en-login.png)
 
 The interface opens in English. Use the language selector in the upper right to switch to Simplified Chinese or Japanese. Your browser remembers the selection. The team workspace supports English and Simplified Chinese. Original posts, names, and comments keep their source language.
+
+### Verify your email
+
+1. Select **Create account** if public registration is open. For **Join by invitation**, enter the invited email address and the invitation code first.
+2. Select **Send code** and check your inbox or spam folder. Enter the six-digit email code and a password, then select **Create account**. The invitation code and the email code are separate.
+3. Each email code is valid for 10 minutes and one successful signup. You can request a replacement after 60 seconds. A new request replaces the previous code. Five incorrect attempts invalidate it.
+
+<details>
+<summary>View email verification</summary>
+
+![Create account with an email field, a six-digit verification code, a Send code button and a password field.](docs/screenshots/en-register.png)
+
+</details>
+
+API clients request a code with `POST /api/v1/users/registration-code` using `email`, optional `locale` (`en`, `zh` or `ja`) and, for invitations, `invitation_code`. Send the six digits as a string in `email_code` to `POST /api/v1/users/register` or `POST /api/v2/invitations/signup`. The invitation signup also takes the original invitation in `code`. Respect the `Retry-After` header on rate limits.
 
 ## Create a monitor
 
@@ -230,6 +245,7 @@ Use `comments` for the platform total and `comment_items` for the records you ha
 The application uses FastAPI and serves the dashboard directly. See [requirements.txt](requirements.txt) for dependencies and [.env.example](.env.example) for configuration names.
 
 - Set `ENVIRONMENT=production`, a random `SECRET_KEY` of at least 32 characters, and a PostgreSQL connection. `DATABASE_URL` takes precedence over the individual `POSTGRES_*` settings. Use the `postgresql+psycopg` driver. Back up the database and apply the Alembic migrations before upgrading.
+- Apply migration `da67b49b198e` and configure `WAVES_SMTP_HOST`, `WAVES_SMTP_FROM`, port, TLS mode and any required credentials before accepting registrations. Both public and invited signups use the server mailer independently of personal notification settings. Share the same `SECRET_KEY` across workers. The service allows five code requests per address and 30 per client IP per hour.
 - Keep a persistent `WAVES_CONFIG_KEY` for encrypted credentials. Share it across service instances and back it up separately from the database. Losing the key requires users to enter credentials again.
 - Serve the application over HTTPS behind a trusted reverse proxy. Configure `PUBLIC_APP_URL` for team notification links. Limit request size and rate. Public registration is disabled by default in production. Use controlled invitations or temporarily enable `ALLOW_REGISTRATION` for initial enrollment.
 - Use `GET /api/v1/users/me` to look up account IDs for `ADMIN_USER_IDS`. Team administrators and leads need an authenticator in production.

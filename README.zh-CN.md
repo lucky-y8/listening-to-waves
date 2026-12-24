@@ -12,6 +12,23 @@
 
 首次打开时，登录页和工作台默认使用英文。点击右上角的 **English** 可切换为简体中文或日语，浏览器会记住选择。每个账号的任务、原文、分析结果和预警相互隔离。平台内容和作者名保留原文。
 
+## 注册邮箱验证
+
+1. 公开注册开放时，点击「创建账号」并填写邮箱。通过「使用企业邀请」注册时，先填写受邀邮箱和邀请码。
+2. 点击「获取验证码」，查收邮件或检查垃圾邮件夹。输入 6 位邮箱验证码和密码，再点击「创建账号」。邀请码和邮箱验证码分别填写。
+3. 验证码 10 分钟内有效，注册成功后失效。60 秒后可以重发，重发将替换旧码。连续输错 5 次后需要重新获取。
+
+<details>
+<summary>查看邮箱注册界面</summary>
+
+![创建账号页面中的邮箱、验证码、获取验证码按钮和密码输入框](docs/screenshots/zh-register.png)
+
+</details>
+
+已有账号照常登录，已启用双重验证的用户继续使用身份验证器。现有用户可在团队协作中接受邀请。
+
+调用 `POST /api/v1/users/registration-code` 时提交 `email`，可传 `locale`（`en`、`zh`、`ja`）。邀请注册还要传 `invitation_code`。向 `POST /api/v1/users/register` 或 `POST /api/v2/invitations/signup` 提交注册时，使用字符串字段 `email_code` 保留前导零。邀请注册仍需在 `code` 中提交邀请码。遇到限流时按 `Retry-After` 响应头等待。
+
 ## 创建监控
 
 1. 在「数据源与设置」里[配置平台凭证](#数据源和授权)。也可以跳过平台授权，创建任务后[导入已有数据](#导入授权数据)。
@@ -327,6 +344,8 @@
 ## 部署与维护
 
 生产环境设置 `ENVIRONMENT=production`、至少 32 字符的 `SECRET_KEY` 以及数据库连接。`DATABASE_URL` 优先，其次为 `POSTGRES_SERVER`、`POSTGRES_PORT`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`。PostgreSQL 使用 `postgresql+psycopg`，在部署前备份并应用已有 Alembic 迁移。
+
+上线前应用迁移 `da67b49b198e`，配置 `WAVES_SMTP_HOST`、`WAVES_SMTP_FROM`、端口、TLS 模式和所需凭据。普通注册和邀请注册直接使用服务端发件配置，无需开启个人邮件推送。所有实例共用稳定的 `SECRET_KEY`。每小时每个邮箱最多申请 5 次验证码，每个客户端 IP 最多申请 30 次。
 
 生产环境应在可信反向代理后使用 HTTPS，限制请求体大小、请求频率与账号来源。使用服务端默认凭证的账号共享对应平台额度。生产环境默认禁用公开注册，可在受控环境下临时设置 `ALLOW_REGISTRATION=true` 创建初始账号。登录后通过 `GET /api/v1/users/me` 获取用户 ID，在 `ADMIN_USER_IDS` 中用 JSON 数组配置管理员。管理员可查看和启停用户，监控任务依然只对创建者可见。
 
