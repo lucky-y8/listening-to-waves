@@ -116,6 +116,7 @@ export function preferences({api,btn,esc,options,badge,modal,dialog,toast,refres
       :credential('value',k==='zhihu'?'Access Secret':k==='xiaohongshu'?'Access Token':'Weibo CLI Token')
     dialog(k,`<p>${t(k+'Help')}</p>
       <a target="_blank" rel="noopener noreferrer" href="${docs[k]}">${t('officialDocs')} ↗</a>
+      ${k==='douyin'?` · <a target="_blank" rel="noopener noreferrer" href="https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/search-management/item-search">${t('douyinTerms')} ↗</a>`:''}
       ${k==='xiaohongshu'&&!prefs.xiaohongshu_ready?`<div class="configNotice">${t('feedHint')}</div>`:''}
       ${k==='weibo'&&!prefs.weibo_ready?`<div class="configNotice">${t('weiboMissing')}</div>`:''}
       ${saved?`<div class="savedNote">${t('replaceHint')}</div>`:''}

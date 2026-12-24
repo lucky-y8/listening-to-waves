@@ -310,7 +310,7 @@
 {"items":[{"note_id":"sample-1","title":"海岬耳机体验","desc":"通勤时降噪效果不错。"}]}
 ```
 
-在「数据源与设置 → 抖音」保存个人凭证后，可点「测试已保存的凭证」。测试会用“春天”搜索一次，可能占用查询额度，不保存内容也不触发预警。[错误码 28001018](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/status-code) 表示当前应用尚未获得视频搜索能力。请为该应用申请 `aweme.dy.video_search`，获批后再测试。
+在「数据源与设置 → 抖音」保存个人凭证后，可点「测试已保存的凭证」。测试会用“春天”搜索一次，可能占用查询额度，不保存内容也不触发预警。[错误码 28001018](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/status-code) 表示当前应用尚未获得视频搜索能力。[抖音搜索接入指引](https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/search-management/item-search) 将其列为暂不对外开放的实验能力，并对存储、缓存结果作出限制。测试成功只能确认接口可调用。启用采集前，还需确认平台授权覆盖监控、留存、分析和推送。
 
 抖音自管令牌优先。使用应用密钥时会请求并在当前进程缓存令牌，重复签发可能影响同一应用的其他进程。已有统一令牌管理时请使用自管令牌。微博的 CLI 登录、平台服务开通和搜索可见范围需要在目标账号上确认。
 
