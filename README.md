@@ -40,6 +40,12 @@ API clients request a code with `POST /api/v1/users/registration-code` using `em
 3. Save the monitor and select **Collect now** on **Overview**. For recurring collection, enable scheduling both in **Settings** and on the monitor. Intervals range from 15 to 1,440 minutes.
 4. Open **Alerts** to filter by risk, source, sentiment, language, or read status. Open a result to check the original post before marking it as read. Configure [notifications](#notifications-and-daily-reports) separately.
 
+**Collect from selected sources.** In **Alerts**, choose **Collect now** beside **Scheduled notifications**. The dialog lists the platforms on this monitor. A platform filter preselects that source. Otherwise, all sources start selected. Choose one or more, then confirm. The list keeps its filters, and each source reports its own result. New alerts follow existing delivery rules. The monitor and its next scheduled run stay unchanged.
+
+![Selecting Zhihu and Weibo for a single collection in Alerts.](docs/screenshots/en-alert-sources.png)
+
+API clients can send `{"sources":["zhihu","weibo"]}` to `POST /api/v1/monitors/{mid}/run`. Use distinct sources from the monitor. Empty lists and unknown or unassigned sources return HTTP 422. Omitting the body or sending `{}` keeps the original full run behavior.
+
 <details>
 <summary>View the monitor form</summary>
 
@@ -210,6 +216,8 @@ Use only content you are authorized to collect, analyze, retain, and share. A co
 | [Zhihu](https://developer.zhihu.com/docs?key=zhihu_search) | Supply an access secret for signed searches of questions, answers, and articles. |
 | [Weibo](https://open.weibo.com/cli/quickstart) | Enable post search, configure the [official client](https://www.npmjs.com/package/@weibo-ai/weibo-cli) on the server, and enter your personal token in Settings. |
 | [Xiaohongshu](https://openaccount.xiaohongshu.com/docs/scope) | Provide an authorized HTTPS search endpoint through `XIAOHONGSHU_SEARCH_URL` and an access token, or import approved records. |
+
+In **Settings → Douyin**, choose **Test saved credentials** after saving personal credentials. This makes one video search for “春天” (spring), which may use quota. It saves no posts and sends no alerts. [Error 28001018](https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/status-code) means the application needs video search access. Request `aweme.dy.video_search` for that application and repeat the test after approval.
 
 The Xiaohongshu adapter expects a GET request with `keyword`, `limit=10`, and a bearer token. Return an array under `items` or `data.items`. Each note needs a stable `id` or `note_id`, plus `title`, `desc`, or `text`. Optional fields include `author`, `url`, and `published_at` in Unix seconds or milliseconds.
 
