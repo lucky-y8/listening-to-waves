@@ -36,6 +36,22 @@ The interface opens in English. Use the language selector in the upper right to 
 
 The current matching policy also filters earlier results. Changing it cannot recover content a platform never returned. Create another monitor to track a different keyword. Team monitors also support alternative, required, and excluded terms.
 
+### Check a monitor
+
+Open **Overview** or **Alerts** and select **Pipeline check** below the keyword. Refreshing the panel reads stored data without contacting a platform, calling a model, or sending a notification.
+
+- The totals cover all retained posts matching the current keyword policy, regardless of date and dashboard filters. Comments count only unexpired comment records.
+- The latest run separates new posts, filtered results and repeats. An import is labeled separately. Check the source status and collection mode if scheduled collection has stopped.
+- **Analysis** shows how many posts used a model, local rules or a fallback. **Notifications** flags disabled channels and risk levels below the monitor threshold. Queue counts belong to this monitor. The latest channel result covers the whole account and cannot confirm delivery for a specific post.
+- Use the section links to change collection or notification settings, or link a team project.
+
+<details>
+<summary>View the pipeline check</summary>
+
+![Pipeline check showing ten imported matches, thirteen comments, two unread alerts and a disabled email channel.](docs/screenshots/en-check.png)
+
+</details>
+
 ## Explore the dashboard
 
 Choose a 7, 14, 30, or 90-day window. Charts and results use the same filters and UTC collection dates. The dashboard checks for updates every 30 seconds while visible and pauses refresh while a detail dialog is open. Collection follows its own schedule.
