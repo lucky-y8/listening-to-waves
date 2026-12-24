@@ -7,13 +7,15 @@ import subprocess
 import time
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
+from hashlib import sha256
+from html import unescape
 
 import httpx
 
 from listening_ripples.config import Settings, settings
 from .engagement import counter_fields
 from .regions import post_region
-from .schemas import Post, Source
+from .schemas import Comment, Post, Source
 
 DOUYIN = "https://open.douyin.com"
 ZHIHU = "https://developer.zhihu.com/api/v1/content/zhihu_search"
@@ -115,6 +117,30 @@ async def douyin(client, keyword, cfg):
     return posts
 
 
+def zhihu_featured(rows) -> list[Comment]:
+    """Zhihu search only guarantees Content for each optional featured comment."""
+    if not isinstance(rows, list):
+        return []
+    comments = {}
+    for row in rows:
+        content = row.get("Content") if isinstance(row, dict) else None
+        if not isinstance(content, str):
+            continue
+        plain = re.sub(r"</?(?:em|b|strong|span|i|a)\b[^>]*>", "", content, flags=re.I)
+        plain = re.sub(r"</?(?:br|p)\b[^>]*>", " ", plain, flags=re.I)
+        text = " ".join(unescape(plain).replace("\x00", "").split())
+        if not text or len(text) > 4000 or re.search(r"[\ud800-\udfff]", text):
+            continue
+        # Both personal and workspace storage scope IDs to a post. A search
+        # result can change order or repeat a snippet without supplying an ID.
+        key = "zhihu:featured:" + sha256(text.encode()).hexdigest()
+        if key not in comments:
+            comments[key] = Comment(external_id=key, text=text)
+        if len(comments) >= 100:
+            break
+    return list(comments.values())
+
+
 async def zhihu(client, keyword, cfg):
     payload = body(await client.get(
         ZHIHU,
@@ -124,6 +150,7 @@ async def zhihu(client, keyword, cfg):
     ))
     checked(payload["Code"])
     return [Post(source="zhihu", external_id=f"{row['ContentType']}:{row['ContentID']}",
+                 comment_items=zhihu_featured(row.get("CommentInfoList")),
                  text=join_text(row.get("Title"), row.get("ContentText")), region=post_region(row),
                  author=row.get("AuthorName"), published_at=row.get("CreateTime") or row.get("EditTime"),
                  url=row.get("Url") or None, **counter_fields(row)) for row in payload["Data"]["Items"][:10]]

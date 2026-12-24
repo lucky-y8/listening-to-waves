@@ -35,6 +35,9 @@ dialog:has(.discussion) {width:min(635px,94vw)}
 .connectorCards button {display:grid;flex:1 1 75px;gap:4px;padding:9px}
 .connectorCards [aria-pressed=true] {background:var(--tint);color:var(--accent);box-shadow:inset 0 0 0 1px var(--control-selected)}
 .connectorCards small {font-weight:400;white-space:normal}
+.commentImport {margin-block:12px}
+.commentImport input {max-width:100%;min-width:0}
+.commentImport [role=alert]:not(:empty) {display:block;color:var(--red);margin-top:8px}
 .briefPlan {padding:10px;background:var(--soft);font-size:13px;border-radius:var(--control-radius)}
 .briefPlan summary {cursor:pointer}
 #feedSettings {display:grid;gap:12px}

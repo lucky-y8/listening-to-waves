@@ -69,6 +69,21 @@ async def apply_comments(db, item, group, stamp):
     return raised
 
 
+async def update_comments(db, monitor, item, group, stamp):
+    """Merge into an existing post and reopen its alert only on a risk increase."""
+    raised = await apply_comments(db, item, group, stamp)
+    if not raised or item.risk < monitor.threshold:
+        return False
+    alert = await db.scalar(select(Alert).where(Alert.mention_id == item.id))
+    if alert:
+        alert.read_at = None
+    else:
+        db.add(Alert(mention_id=item.id))
+    if monitor.auto_brief:
+        item.brief_due = stamp
+    return True
+
+
 async def enqueue(db, monitor, mentions, *, escalation=False):
     # Queue in the same transaction as the new mentions. Lock in a fixed order
     # so a concurrent destination change can discard the old queue atomically.
@@ -137,7 +152,7 @@ async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | Non
             if post.comment_items:
                 grant = grants.get(post.source)
                 expiry = min(grant.expires, now() + grant.days * 86400) if grant else now() + 90 * 86400
-                group = threads.setdefault(key, ([], expiry, "feed" if grant else "import",
+                group = threads.setdefault(key, ([], expiry, "feed" if grant else origin,
                                                   results["import" if imported is not None else post.source]))
                 group[0].extend(post.comment_items)
             counters = {k: getattr(post, k) for k in COUNTERS if getattr(post, k) is not None}
@@ -226,16 +241,7 @@ async def collect(db: AsyncSession, owner_id: int, mid: int, *,
                     Mention.monitor_id == mid, Mention.id.in_(updates)).order_by(Mention.id).with_for_update()):
                 discussion.snapshot(db, item, updates[item.id], finished)
                 group = threads.pop((item.source, item.external_id), None)
-                if group and await apply_comments(db, item, group, finished):
-                    if item.risk < monitor.threshold:
-                        continue
-                    alert = await db.scalar(select(Alert).where(Alert.mention_id == item.id))
-                    if alert:
-                        alert.read_at = None
-                    else:
-                        db.add(Alert(mention_id=item.id))
-                    if monitor.auto_brief:
-                        item.brief_due = finished
+                if group and await update_comments(db, monitor, item, group, finished):
                     raised.append(item)
         await store(db, monitor, prepared, vectors, threads, finished)
         if raised:

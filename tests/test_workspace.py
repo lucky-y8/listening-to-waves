@@ -256,6 +256,28 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.call("/jobs/" + job["id"])["state"], "partial")
         self.assertEqual(len(self.call("/alerts")["rows"]), 1)
 
+    def test_zhihu_collection_respects_comment_permission_and_budget(self):
+        self.call("/contract", {"order": "fixture", "plan": "入门", "until": 2100000000,
+                                "comments": 1}, method="PUT")
+        content = Post(**dict(BODY, text="海岬耳机发布"),
+                       comment_items=sources.zhihu_featured([{"Content": "冒烟"}, {"Content": "推荐"}]))
+        path = "/monitors/" + self.mid + "/runs"
+        for allowed in (False, True):
+            self.call("/permits/zhihu", dict(GRANT, collect=True, comments=allowed,
+                                              credentials={"zhihu": "fixture"}), method="PUT")
+            self.call("/permits/" + self.grant + "/approve", {}, "lead")
+            job = self.call(path, {}, headers={"Idempotency-Key": "collect-" + str(allowed)})
+            with patch.object(sources, "fetch", AsyncMock(return_value=[content])) as fetch:
+                self.work(False)
+                fetch.assert_awaited_once()
+            self.assertEqual(self.call("/jobs/" + job["id"])["state"], "partial")
+            self.assertEqual(self.call("/usage")["usage"].get("comments", 0), int(allowed))
+            (item,) = self.call("/items", who="lead")
+            self.assertEqual(item["discussion"], allowed)
+            self.assertEqual(len(self.call("/alerts")["rows"]), int(allowed))
+        sample = self.call("/items/" + item["id"] + "/comments", who="lead")
+        self.assertEqual([r["body"] for r in sample["items"]], ["冒烟"])
+
     def test_reminders(self):
         self.upload()
 

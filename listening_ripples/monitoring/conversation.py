@@ -1,10 +1,10 @@
 """Discussion drill-down and opt-in event briefings scoped to one personal monitor."""
 
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import Field
 from sqlalchemy import delete, func, select, update
 
@@ -20,8 +20,8 @@ from listening_ripples.models.monitoring import (
 from .analysis import LANGUAGES, deepseek_json, ollama_json
 from .discussion import clear, insights
 from .preferences import DB, Owner, PrivateRoute, configure_model
-from .schemas import Strict
-from .service import now, owned
+from .schemas import Comment, Strict
+from .service import enqueue, now, owned, update_comments
 
 router = APIRouter(prefix="/monitors/{mid}/posts/{pid}", route_class=PrivateRoute)
 
@@ -38,9 +38,15 @@ async def post(db, mid, pid):
 async def stats(db, item):
     where = [Feedback.mention_id == item.id, Feedback.expires > now()]
     totals = (
-        await db.execute(select(Feedback.sentiment, func.count()).where(*where).group_by(Feedback.sentiment))
+        await db.execute(
+            select(Feedback.sentiment, func.count().label("total"),
+                   func.count(Feedback.likes).label("likes"),
+                   func.count(Feedback.published_at).label("dates"),
+                   func.count().filter(Feedback.origin == "api").label("api"))
+            .where(*where).group_by(Feedback.sentiment)
+        )
     ).all()
-    counts = dict(totals)
+    counts = {row.sentiment: row.total for row in totals}
     rows = (
         await db.execute(
             select(Feedback.text, Feedback.sentiment, Feedback.topic)
@@ -49,7 +55,10 @@ async def stats(db, item):
             .limit(500)
         )
     ).all()
-    return dict(total=sum(counts.values()), sentiments=counts, sampled=len(rows), **insights(rows))
+    return dict(total=sum(counts.values()), sentiments=counts, sampled=len(rows),
+                has_likes=any(r.likes for r in totals), has_dates=any(r.dates for r in totals),
+                highlights=sum(r.api for r in totals) if item.source == "zhihu" else 0,
+                **insights(rows))
 
 
 @router.get("/discussion")
@@ -104,6 +113,7 @@ async def read(
         items=[
             {
                 "text": r.text,
+                "origin": r.origin,
                 "author": r.author,
                 "likes": r.likes,
                 "published_at": r.published_at,
@@ -217,6 +227,26 @@ async def run_briefs():
                 .values(brief_due=None, briefing=result)
             )
             await db.commit()
+
+
+@router.post("/discussion")
+async def add_comments(mid: int, pid: int, comments: Annotated[list[Comment], Body(min_length=1, max_length=100)],
+                       db: DB, user: Owner):
+    """Attach an authorized export without resubmitting or reanalyzing the post."""
+    from .api import lock_idle
+
+    monitor = await lock_idle(db, user.id, mid)
+    if monitor.demo:
+        raise HTTPException(404, "not_found")
+    item = await post(db, mid, pid)
+    stamp = now()
+    stats = {}
+    group = (comments, stamp + 90 * 86400, "import", stats)
+    escalated = await update_comments(db, monitor, item, group, stamp)
+    if escalated:
+        await enqueue(db, monitor, [item], escalation=True)
+    await db.commit()
+    return {"added": stats["comments_added"], "escalated": escalated}
 
 
 @router.delete("/discussion", status_code=204)

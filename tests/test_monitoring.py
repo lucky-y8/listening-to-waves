@@ -507,6 +507,77 @@ class Monitoring(unittest.TestCase):
                     self.assertIn("评论", str(send.await_args))
                     self.assertNotIn("冒烟", str(send.await_args))
 
+    def test_zhihu_featured_comments_incremental_and_attachments(self):
+        self.new_account("zhihu-comments")
+        self.client.patch("/api/v1/settings", json={"zhihu": "fixture-key"}).raise_for_status()
+        spec = dict(TASK, sources=["zhihu"], exact_match=True)
+        mid = self.client.post(BASE, json=spec).raise_for_status().json()["id"]
+        path = f"{BASE}/{mid}"
+        self.configure_push(instant=True)
+        highlights = []
+        calls = []
+
+        async def get(client, url, **kwargs):
+            self.assertEqual(url, sources.ZHIHU)
+            calls.append(url)
+            rows = [
+                dict(Title="海岬 🎧 新款", ContentType="Answer", ContentID="42", CommentCount=70,
+                     CommentInfoList=highlights),
+                dict(Title="其他", ContentType="Answer", ContentID="43",
+                     CommentInfoList=[{"Content": "冒烟"}]),
+            ]
+            return httpx.Response(200, request=httpx.Request("GET", url),
+                                  json={"Code": 0, "Data": {"Items": rows}})
+
+        def collect():
+            return self.client.post(path + "/run").raise_for_status().json()["results"]["zhihu"]
+
+        with patch.object(httpx.AsyncClient, "get", get), patch.object(
+            delivery, "deliver", new=AsyncMock(return_value="sent")
+        ) as send:
+            first = collect()
+            self.assertEqual((first["added"], first["filtered"]), (1, 1))
+            item = self.client.get(path + "/overview").json()["items"][0]
+            url = path + "/posts/" + str(item["id"]) + "/discussion"
+            self.assertEqual((item["comments"], item["sampled"]), (70, 0))
+            highlights.extend([{"Content": "很好用"}, {"Content": " <em>很好用</em> "},
+                               {"Content": "客服退款 13812345678"}, None, {"Content": []}])
+            self.assertEqual(collect()["comments_added"], 2)
+            self.client.portal.call(run_due_pushes)
+            self.assertEqual(send.await_count, 1)
+            highlights.reverse()
+            self.assertEqual(collect()["comments_added"], 0)
+            self.client.portal.call(run_due_pushes)
+            self.assertEqual(send.await_count, 1)
+            self.assertEqual(len(calls), 3)
+            data = self.client.get(url).raise_for_status().json()
+            self.assertEqual((data["total"], data["highlights"]), (2, 2))
+            self.assertFalse(data["has_dates"] or data["has_likes"])
+            self.assertNotIn("13812345678", str(data))
+            self.assertTrue(all(r["origin"] == "api" and r["published_at"] is None
+                                and r["likes"] is None and r["author"] is None for r in data["items"]))
+            thread = [dict(external_id="root", text="耳机怎么样", author="editor"),
+                      dict(external_id="reply", parent_id="root", text="充电时冒烟",
+                           likes=13, published_at=1750000000)]
+            self.assertEqual(self.client.post(url, json=thread, headers=self.b).status_code, 404)
+            for invalid in [[], thread * 51, [dict(text="sensitive-field")]]:
+                bad = self.client.post(url, json=invalid)
+                self.assertEqual(bad.status_code, 422)
+                self.assertNotIn("sensitive-field", bad.text)
+            for n in (2, 0):
+                result = self.client.post(url, json=thread).raise_for_status().json()
+                self.assertEqual(result, {"added": n, "escalated": bool(n)})
+                self.client.portal.call(run_due_pushes)
+                self.assertEqual(send.await_count, 2)
+            self.assertEqual(len(calls), 3)
+            latest = self.client.get(url + "?order=risk").json()
+            reply = latest["items"][0]
+            self.assertEqual((reply["parent"], reply["likes"], reply["origin"]), ("耳机怎么样", 13, "import"))
+            self.assertEqual((latest["total"], latest["highlights"]), (4, 2))
+            self.assertTrue(latest["has_likes"] and latest["has_dates"])
+            self.assertEqual(self.client.get(path + "/checks").json()["counts"]["alerts"], 1)
+            self.assertNotIn("充电时冒烟", str(send.await_args))
+
     def test_discussion_douyin_permissions_and_budget(self):
         url = self.url + "/connectors/douyin"
         cfg = dict(mode="keyword", user_token="owner-key", token="client-key", evidence="mock", quota=3,
@@ -1091,6 +1162,15 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
                     return httpx.Response(200, json={"data": [{"index": 0, "embedding": values}]})
                 async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as client:
                     self.assertEqual(await semantic.group(None, client, settings, 1, ["text"], 0), [])
+
+    def test_zhihu_comment_sample_boundaries(self):
+        for invalid in [None, {}, "text", [None, {}, {"Content": "  "}, {"Content": "\x00"}]]:
+            self.assertEqual(sources.zhihu_featured(invalid), [])
+        rows = [{"Content": "<p>A &amp; B</p>"}, {"Content": "A & B"}, {"Content": "x" * 4001}]
+        (comment,) = sources.zhihu_featured(rows)
+        self.assertEqual(comment.text, "A & B")
+        self.assertEqual(sources.zhihu_featured(rows[::-1]), [comment])
+        self.assertEqual(len(sources.zhihu_featured([{"Content": str(i)} for i in range(120)])), 100)
 
     async def test_official_protocols(self):
         def handler(request):

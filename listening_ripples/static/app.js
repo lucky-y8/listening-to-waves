@@ -42,7 +42,15 @@ let teamTarget = {}
 let geoMode, hotFirst=false
 let view='overview', days=7, filters={}, page=0, sequence=0, loading=false, pending=false
 const pageSize=12
-const talk=discussion({api,esc,time,toast,dialog,modal,options,refresh,handle})
+const talk=discussion({api,esc,time,toast,dialog,modal,options,refresh,handle,download,
+  async reopen(id){
+    const i=data?.items.findIndex(item=>item.id===id)
+    if(i>=0){
+      await details(i)
+      modal.querySelector('.discussion')?.scrollIntoView({block:'start'})
+    }
+  }
+})
 const configPage=preferences({api,btn,esc,options,badge,modal,dialog,toast,refresh})
 modal.addEventListener('close',()=>{if(!modal.open) modal.replaceChildren()})
 

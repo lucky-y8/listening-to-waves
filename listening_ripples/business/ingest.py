@@ -275,7 +275,7 @@ async def route_item(db, p, item, silent=False):
         await trigger(db, p, item.event, team, level, evidence=item.id, silent=silent)
 
 
-async def import_discussion(db, p, item, incoming):
+async def import_discussion(db, p, item, incoming, *, collection=None):
     existing = {v.external_id: v for v in await db.scalars(select(ProjectFeedback).where(
         ProjectFeedback.project_id == p.id, ProjectFeedback.item_id == item.id,
         ProjectFeedback.external_id.in_([r.external_id for r in incoming])))}
@@ -285,6 +285,11 @@ async def import_discussion(db, p, item, incoming):
         if key in existing:
             if row.likes is not None:
                 existing[key].likes = row.likes
+            continue
+        # A search may include optional snippets even at the project limit.
+        # Keep the post; explicit imports still fail atomically on overage.
+        if remaining <= 0 and collection is not None:
+            collection["comments_skipped"] = collection.get("comments_skipped", 0) + 1
             continue
         require(remaining > 0, "comment_limit", 429)
         remaining -= 1
@@ -381,9 +386,13 @@ async def ingest(db, p, w, posts, grants, origin, historical=False, *, linked=Fa
                     {"revision": item.revision},
                 )
         if post.comment_items:
-            require(grant.policy.get("comments"), "comments_not_approved")
-            if await import_discussion(db, p, item, post.comment_items):
-                changed = True
+            if origin == "api" and not grant.policy.get("comments"):
+                stats["comments_skipped"] = stats.get("comments_skipped", 0) + len(post.comment_items)
+            else:
+                require(grant.policy.get("comments"), "comments_not_approved")
+                if await import_discussion(db, p, item, post.comment_items,
+                                           collection=stats if origin == "api" else None):
+                    changed = True
         hit = await db.scalar(
             select(Hit).where(Hit.project_id == p.id, Hit.item_id == item.id, Hit.watch_id == w.id)
         )
