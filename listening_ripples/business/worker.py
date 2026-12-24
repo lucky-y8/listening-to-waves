@@ -170,7 +170,7 @@ async def collect_page(db, p, j, token):
     if gap:
         state["gap_since"] = health.get("gap_since", stamp)
     w.health = {**w.health, source: state}
-    if failures >= 2 or status == "denied":
+    if failures >= 2 or status in ("denied", "douyin_permission"):
         await trigger(db, p, w.id + "-" + source, "运维", 3, kind="outage")
     audit(db, p.id, None, "collect.page", j.id, source=source, term_index=index, **state)
     retry = status in ("quota", "network_error", "platform_error") and progress.get("retry", 0) < 2

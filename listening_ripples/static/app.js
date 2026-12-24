@@ -260,7 +260,7 @@ function dashboard() {
         ${periods.map(n=>`<button type="button" data-action="period" data-id="${n}" title="${t('days',n)}" aria-pressed="${days===n}">${t('recent',n)}</button>`).join('')}
       </div>
       ${btn('print','print','print','',true)}${btn('report','report','report')}
-      ${view==='inbox'?btn('schedulePush','pushTitle','timer')+btn('sendNow','sendNow','run','primary'):btn('import','import','import')+btn('run',running?'running':'run','run','primary')}
+      ${view==='inbox'?btn('collectSources',running?'running':'run','refresh')+btn('schedulePush','pushTitle','timer')+btn('sendNow','sendNow','run','primary'):btn('import','import','import')+btn('run',running?'running':'run','run','primary')}
     </div></section>
     <div class="results">${view==='inbox'?btn('reportPlan','aiDaily','model','link'):''}${btn('checks','pipelineCheck','radio','link')}${btn('connectors','connectors',null,'link')}${btn('linkTask',data.team?'manageLink':'teamLink',null,'link')}${data.team?`<span>${esc(data.team.name)} · ${esc(t(data.team.state))}</span>${btn('teamQueue','teamQueue',null,'link')}`:''}</div>
     ${result||data.excluded?`<div class="results">${result}${data.excluded?`<span>${t('hiddenOffTopic',data.excluded)}</span>`:''}${Object.values(m.results).some(r=>r.semantic==='unavailable')?`<span class="warn">${t('semanticUnavailable')}</span>`:''}</div>`:''}
@@ -302,6 +302,34 @@ function dialog(name,html) {
     <div class="modalBody">${html}<div role="status"></div></div>`
   enhanceControls(modal)
   modal.showModal()
+}
+function collectSources() {
+  if(current.lease_until*1000>Date.now()) return toast(t('busy'))
+  const selected=current.sources.includes(filters.source)?filters.source:null
+  dialog('collectSources',`<form id="collectSources" data-monitor="${current.id}">
+    <div class="collectionHead"><strong>${esc(current.keyword)}</strong>${btn('toggleSources','selectAll',null,'link')}</div>
+    <div class="checks" role="group" aria-label="${t('sources')}">${current.sources.map(s=>
+      `<label><input type="checkbox" name="sources" value="${s}" ${!selected||s===selected?'checked':''}>
+        <span class="source">${badge(s)}</span></label>`).join('')}</div>
+    <p>${t('collectHint')}</p>
+    <footer><small aria-live="polite"></small><button class="primary">${t('run')}</button></footer>
+  </form>`)
+  updateSelection()
+}
+function updateSelection(toggle=false) {
+  const form=$('collectSources')
+  const inputs=[...form.querySelectorAll('input[name=sources]')]
+  if(toggle) {
+    const select=inputs.some(input=>!input.checked)
+    inputs.forEach(input=>input.checked=select)
+  }
+  const count=inputs.filter(input=>input.checked).length
+  const button=form.querySelector('[data-action=toggleSources]')
+  const label=t(count===inputs.length?'clearSelection':'selectAll')
+  button.title=button.textContent=label
+  button.setAttribute('aria-label',label)
+  form.querySelector('small').textContent=t('sourceCount',count+' / '+inputs.length)
+  form.querySelector('.primary').disabled=!count
 }
 function edit(m) {
   dialog(m?'edit':'newTask',`<form id="task" data-mode="${m?'edit':'create'}">
@@ -460,6 +488,7 @@ async function action(key,id) {
     case 'preferences': modal.close(); reset(key); break
     case 'douyin': case 'zhihu': case 'weibo': case 'xiaohongshu': return configPage.provider(key)
     case 'embedding': return configPage.embedding()
+    case 'testDouyin': return configPage.testDouyin()
     case 'testEmbedding': return configPage.testEmbedding()
     case 'removeEmbedding': return configPage.removeEmbedding()
     case 'removeModel': return configPage.removeModel()
@@ -480,7 +509,7 @@ async function action(key,id) {
           {external_id:'c2',parent_id:'c1',text:t('sampleReply'),likes:2}]}],null,2)],{type:'application/json'}),'template.json')
     case 'print': return window.print()
     case 'report': return download(await api(path()+'/report.csv?'+query()+'&locale='+lang,'GET',undefined,true),`waves-${current.id}.csv`)
-    case 'select': reset(); return refresh(id)
+    case 'select': reset(view==='inbox'?'inbox':'overview'); return refresh(id)
     case 'overview': case 'inbox': reset(key); break
     case 'clear': reset(view); break
     case 'related':
@@ -491,6 +520,8 @@ async function action(key,id) {
       break
     case 'prev': page--; break
     case 'next': page++; break
+    case 'collectSources': return collectSources()
+    case 'toggleSources': return updateSelection(true)
     case 'run': await api(path()+'/run','POST'); reset(); break
     case 'read':
       await api(path()+'/alerts/'+id+'/read','POST')
@@ -522,6 +553,22 @@ async function submit(form) {
     if(invited||location.hash.startsWith('#team/'))teamHash()
     invited=needsOtp=false
     return refresh()
+  }
+  if(form.id==='collectSources') {
+    const sources=fields.getAll('sources')
+    if(!sources.length) return toast(t('oneSource'))
+    const button=form.querySelector('.primary')
+    form.querySelectorAll('input,button').forEach(el=>el.disabled=true)
+    button.textContent=t('running')
+    try {
+      await api(`${endpoint}/${form.dataset.monitor}/run`,'POST',{sources})
+    } finally {
+      form.querySelectorAll('input,button').forEach(el=>el.disabled=false)
+      button.textContent=t('run')
+    }
+    modal.close()
+    page=0
+    return refresh(Number(form.dataset.monitor))
   }
   if(form.id==='linkTask') {
     await api(path()+'/team','PUT',Object.fromEntries(fields))
@@ -568,6 +615,7 @@ document.addEventListener('submit',e=>{
   handle(()=>submit(e.target))
 })
 document.addEventListener('change',e=>{
+  if(e.target.form?.id==='collectSources') return updateSelection()
   configPage.changed(e.target)
   const {id,value,dataset}=e.target
   if(id==='language') {

@@ -15,7 +15,7 @@ from .engagement import COUNTERS
 from .matching import excerpt, keyword_level
 from .preferences import effective
 from .regions import mentioned_places
-from .schemas import Post
+from .schemas import Post, Source
 
 
 def now() -> int:
@@ -105,13 +105,14 @@ async def enqueue(db, monitor, mentions, *, escalation=False):
                     db.add(queue(channel_id=channel.id, mention_id=item.id))
 
 
-async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | None, cfg, prefs):
+async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | None, cfg, prefs,
+                  run_sources: list[Source]):
     results = {}
     posts = []
     grants = {}
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
         if imported is None:
-            for source in monitor.sources:
+            for source in run_sources:
                 try:
                     grant = await db.get(Connector, (monitor.id, source))
                     partial = False
@@ -198,7 +199,8 @@ async def prepare(db: AsyncSession, monitor: Monitor, imported: list[Post] | Non
 
 
 async def collect(db: AsyncSession, owner_id: int, mid: int, *,
-                  imported: list[Post] | None = None, scheduled=False) -> Monitor:
+                  imported: list[Post] | None = None, scheduled=False,
+                  selected: list[Source] | None = None) -> Monitor:
     stamp = now()
     lease = stamp + 360
     claim = update(Monitor).where(
@@ -216,18 +218,23 @@ async def collect(db: AsyncSession, owner_id: int, mid: int, *,
         await db.rollback()
         await owned(db, owner_id, mid)
         raise HTTPException(409, "busy")
-    if imported and any(p.source not in monitor.sources for p in imported):
+    if (imported and any(p.source not in monitor.sources for p in imported)) or (
+        selected is not None and (not selected or not set(selected).issubset(monitor.sources))
+    ):
         await db.rollback()
         raise HTTPException(422, "source_mismatch")
     row = await db.get(AccountSettings, owner_id)
     await db.commit()
 
     try:
-        cfg = effective(row)
-        results, prepared, vectors, updates, threads = await asyncio.wait_for(prepare(db, monitor, imported, cfg, row), timeout=300)
+        run_sources = [s for s in monitor.sources if selected is None or s in selected]
+        cfg = effective(row) if selected is None else effective(row, run_sources)
+        results, prepared, vectors, updates, threads = await asyncio.wait_for(
+            prepare(db, monitor, imported, cfg, row, run_sources), timeout=300
+        )
         finished = now()
         values = dict(results=results, last_run=finished, lease_until=0)
-        if imported is None:
+        if imported is None and selected is None:
             values["next_run"] = finished + monitor.interval_minutes * 60
         # Fence out a stale worker if its lease expired during a process pause.
         saved = await db.execute(update(Monitor).where(
@@ -252,9 +259,12 @@ async def collect(db: AsyncSession, owner_id: int, mid: int, *,
         return monitor
     except (Exception, asyncio.CancelledError) as exc:
         await db.rollback()
+        failure = dict(lease_until=0, results={"job": {"status": "failed"}})
+        if selected is None:
+            failure["next_run"] = now() + 900
         await db.execute(update(Monitor).where(
             Monitor.id == mid, Monitor.lease_until == lease
-        ).values(lease_until=0, next_run=now() + 900, results={"job": {"status": "failed"}}))
+        ).values(**failure))
         await db.commit()
         if isinstance(exc, asyncio.TimeoutError):
             raise HTTPException(504, "timeout") from None

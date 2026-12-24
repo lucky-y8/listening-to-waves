@@ -16,6 +16,7 @@ from listening_ripples.models.monitoring import AccountSettings
 from listening_ripples.models.users import User
 from listening_ripples.users.dependencies import get_current_active_user, get_db
 from .schemas import SOURCES
+from . import sources
 from .sources import configured
 
 
@@ -168,7 +169,15 @@ def apply_embedding(cfg, data):
     cfg.WAVES_EMBEDDING_DIM = data["dimensions"]
 
 
-def effective(row: AccountSettings | None) -> Settings:
+def apply_douyin(cfg, row):
+    dy = DouyinInput.model_validate(decrypt(row.owner_id, "douyin", row.douyin))
+    cfg.DOUYIN_DEVICE_ID = int(dy.device_id)
+    cfg.DOUYIN_CLIENT_TOKEN = SecretStr(dy.token) if dy.token else None
+    cfg.DOUYIN_CLIENT_KEY = dy.client_key
+    cfg.DOUYIN_CLIENT_SECRET = SecretStr(dy.client_secret) if dy.client_secret else None
+
+
+def effective(row: AccountSettings | None, run_sources=SOURCES) -> Settings:
     """Take a private snapshot per job. Never mutate the server defaults."""
     cfg = configure_model(settings.model_copy(), row)
     cfg.SCHEDULER_ENABLED = bool(settings.SCHEDULER_ENABLED and row and row.scheduled)
@@ -190,17 +199,13 @@ def effective(row: AccountSettings | None) -> Settings:
             # Preserve collection if a provider is withdrawn or a key has rotated.
             # The grouping worker reports unavailable without contacting another service.
             cfg.WAVES_DASHSCOPE_API_KEY = None
-    if row.douyin:
-        dy = DouyinInput.model_validate(decrypt(row.owner_id, "douyin", row.douyin))
-        cfg.DOUYIN_DEVICE_ID = int(dy.device_id)
-        cfg.DOUYIN_CLIENT_TOKEN = SecretStr(dy.token) if dy.token else None
-        cfg.DOUYIN_CLIENT_KEY = dy.client_key
-        cfg.DOUYIN_CLIENT_SECRET = SecretStr(dy.client_secret) if dy.client_secret else None
-    if row.zhihu:
+    if "douyin" in run_sources and row.douyin:
+        apply_douyin(cfg, row)
+    if "zhihu" in run_sources and row.zhihu:
         cfg.ZHIHU_ACCESS_SECRET = SecretStr(decrypt(row.owner_id, "zhihu", row.zhihu))
-    if row.weibo:
+    if "weibo" in run_sources and row.weibo:
         cfg.WEIBO_CLI_TOKEN = SecretStr(decrypt(row.owner_id, "weibo", row.weibo))
-    if row.xiaohongshu:
+    if "xiaohongshu" in run_sources and row.xiaohongshu:
         cfg.XIAOHONGSHU_ACCESS_TOKEN = SecretStr(decrypt(row.owner_id, "xiaohongshu", row.xiaohongshu))
     return cfg
 
@@ -276,6 +281,23 @@ def with_saved_key(row, key, value):
             raise HTTPException(422, "embedding_key_required" if key == "embedding" else "llm_key_required")
         value["api_key"] = previous["api_key"]
     return value
+
+
+@router.post("/douyin/test")
+async def test_douyin(db: DB, user: Owner):
+    """Probe the saved personal credentials without storing posts or sending alerts."""
+    row = await db.get(AccountSettings, user.id)
+    if not row or not row.douyin:
+        return {"status": "unconfigured"}
+    cfg = settings.model_copy()
+    apply_douyin(cfg, row)
+    await db.commit()
+    async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+        try:
+            posts = await sources.fetch(client, "douyin", "春天", cfg)
+        except sources.SourceError as exc:
+            return {"status": str(exc)}
+    return {"status": "ok", "received": len(posts)}
 
 
 @router.post("/embedding/test")

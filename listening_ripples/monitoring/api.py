@@ -11,7 +11,7 @@ from listening_ripples.users.dependencies import get_current_active_user, get_db
 from . import report
 from .checks import pipeline_check
 from .preferences import inherits, source_status
-from .schemas import Locale, MonitorInput, MonitorOut, Post
+from .schemas import CollectionRequest, Locale, MonitorInput, MonitorOut, Post
 from .service import collect, now, owned
 
 router = APIRouter(prefix="/monitors", tags=["monitoring"])
@@ -103,8 +103,8 @@ async def checks(mid: int, db: DB, user: Owner):
 
 
 @router.post("/{mid}/run", response_model=MonitorOut)
-async def run(mid: int, db: DB, user: Owner):
-    return await collect(db, user.id, mid)
+async def run(mid: int, db: DB, user: Owner, data: CollectionRequest | None = None):
+    return await collect(db, user.id, mid, selected=data.sources if data else None)
 
 
 @router.post("/{mid}/import", response_model=MonitorOut)

@@ -119,6 +119,10 @@ export function preferences({api,btn,esc,options,badge,modal,dialog,toast,refres
       ${k==='xiaohongshu'&&!prefs.xiaohongshu_ready?`<div class="configNotice">${t('feedHint')}</div>`:''}
       ${k==='weibo'&&!prefs.weibo_ready?`<div class="configNotice">${t('weiboMissing')}</div>`:''}
       ${saved?`<div class="savedNote">${t('replaceHint')}</div>`:''}
+      ${k==='douyin'&&saved?`<div id="douyinProbe">
+        ${btn('testDouyin','testDouyin','refresh','link')}
+        <p>${t('douyinProbeHint')}</p><div aria-live="polite"></div>
+      </div>`:''}
       <form id="credentials" data-provider="${k}" autocomplete="off">
         ${fields}
         <footer>${saved?btn('removeKey','removeKey',null,'danger'):''}
@@ -156,6 +160,25 @@ export function preferences({api,btn,esc,options,badge,modal,dialog,toast,refres
     const key=fields.get('vectorKey')
     if(key) config.api_key=key
     return config
+  }
+  async function testDouyin() {
+    const probe=document.getElementById('douyinProbe')
+    const button=probe.querySelector('button')
+    const feedback=probe.querySelector('[aria-live]')
+    button.disabled=true
+    feedback.className=''
+    feedback.textContent=t('running')
+    try {
+      const result=await api(endpoint+'/douyin/test','POST')
+      const ok=result.status==='ok'
+      feedback.className=ok?'positive':'warn'
+      feedback.textContent=ok?t('douyinOk',result.received):t(result.status)
+    } catch(e) {
+      feedback.textContent=''
+      throw e
+    } finally {
+      button.disabled=false
+    }
   }
   async function testEmbedding() {
     const form=document.getElementById('embeddingSettings')
@@ -254,5 +277,5 @@ export function preferences({api,btn,esc,options,badge,modal,dialog,toast,refres
     const key=form.dataset.provider
     return save({[key]:key==='douyin'?values:values.value})
   }
-  return {load,page,provider,changed,submit,remove,removeModel,models,push,embedding,testEmbedding,removeEmbedding}
+  return {load,page,provider,changed,submit,remove,removeModel,models,push,embedding,testDouyin,testEmbedding,removeEmbedding}
 }

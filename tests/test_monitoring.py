@@ -694,6 +694,8 @@ class Monitoring(unittest.TestCase):
                 rows = [dict(content="退款", comment_id=str(len(calls)), reply_comment_total=1)]
             return httpx.Response(200, request=httpx.Request("GET", url), json={"data": {"list": rows, "error_code": 0}})
         with patch.object(httpx.AsyncClient, "get", fetch):
+            self.client.post(self.url + "/run", json={"sources": ["weibo"]}).raise_for_status()
+            self.assertEqual(calls, [])
             self.assertTrue(self.client.post(self.url + "/run").json()["results"]["douyin"]["partial"])
             self.assertEqual(self.client.post(self.url + "/run").json()["results"]["douyin"]["status"], "budget_limit")
         self.assertEqual(len(calls), 3)
@@ -907,6 +909,46 @@ class Monitoring(unittest.TestCase):
         self.assertEqual(self.client.post(BASE, json=dict(TASK, interval_minutes=1)).status_code, 422)
         self.assertEqual(self.client.put(self.url, json=dict(TASK, keyword="other")).status_code, 409)
 
+    def test_selected_collection_only_fetches_requested_sources(self):
+        scheduled = self.client.put(self.url, json=dict(TASK, enabled=True)).raise_for_status().json()
+        path = self.url + "/run"
+
+        async def fetch_one(client, source, keyword, cfg):
+            if source == "douyin":
+                raise sources.SourceError("denied")
+            return [Post(**dict(POST, source=source, text=keyword + POST["text"]))]
+
+        with patch.object(sources, "fetch", side_effect=fetch_one) as fetch:
+            for selection in ([], None, ["unknown"], ["zhihu", "xiaohongshu"], ["weibo", "weibo"]):
+                self.assertEqual(self.client.post(path, json={"sources": selection}).status_code, 422)
+            self.assertEqual(self.client.post(path, json={"sources": ["zhihu"]}, headers=self.b).status_code, 404)
+            fetch.assert_not_awaited()
+            first = self.client.post(path, json={"sources": ["zhihu"]}).raise_for_status().json()
+            self.assertEqual(list(first["results"]), ["zhihu"])
+            self.assertEqual(first["results"]["zhihu"]["added"], 1)
+            self.assertEqual(first["next_run"], scheduled["next_run"])
+            second = self.client.post(path, json={"sources": ["douyin", "zhihu"]}).raise_for_status().json()
+            self.assertEqual(second["sources"], TASK["sources"])
+            self.assertEqual(second["next_run"], scheduled["next_run"])
+            self.assertEqual(second["results"]["douyin"]["status"], "denied")
+            self.assertEqual(second["results"]["zhihu"]["added"], 0)
+            self.assertEqual([call.args[1] for call in fetch.await_args_list], ["zhihu", "zhihu", "douyin"])
+            self.assertEqual(self.client.get(self.url + "/overview?alerts=true").json()["total"], 1)
+            fetch.reset_mock()
+            self.client.portal.call(run_due)
+            self.assertEqual([call.args[1] for call in fetch.await_args_list], TASK["sources"])
+            self.assertEqual(list(self.client.post(path, json={}).json()["results"]), TASK["sources"])
+
+    def test_selected_collection_failure_keeps_schedule(self):
+        saved = self.client.put(self.url, json=dict(TASK, enabled=True)).raise_for_status().json()
+        self.addCleanup(self.client.put, self.url, json=TASK)
+        path = self.url + "/run"
+        with patch.object(sources, "fetch", side_effect=asyncio.TimeoutError):
+            self.assertEqual(self.client.post(path, json={"sources": ["zhihu"]}).status_code, 504)
+        result = self.client.post(path, json={"sources": ["weibo"]}).raise_for_status().json()
+        self.assertEqual(result["next_run"], saved["next_run"])
+        self.assertEqual(result["lease_until"], 0)
+
     def test_missing_permissions_and_scheduled_collection(self):
         result = self.client.post(self.url + "/run").json()
         self.assertTrue(all(x["status"] == "unconfigured" for x in result["results"].values()))
@@ -925,6 +967,38 @@ class Monitoring(unittest.TestCase):
             self.assertEqual(r["zhihu"]["added"], 0)
             self.assertEqual(r["douyin"]["status"], "quota")
         self.assertEqual(self.client.get(self.url + "/overview").json()["total"], 1)
+
+    def test_douyin_saved_probe_and_permission_status(self):
+        url = "/api/v1/settings"
+        probe = url + "/douyin/test"
+        dy = {"device_id": "8241677744935186821", "token": "personal-douyin-secret"}
+        self.addCleanup(self.client.patch, url, json={"douyin": None})
+        self.client.patch(url, json={"douyin": dy}).raise_for_status()
+        calls = []
+
+        async def search(client, url, headers, params):
+            self.assertEqual(url, sources.DOUYIN + "/dy_open_api/v1/search/video/")
+            self.assertEqual(headers["access-token"], dy["token"])
+            self.assertEqual(params["device_id"], int(dy["device_id"]))
+            calls.append(params["keyword"])
+            response = {"err_no": 28001018, "err_msg": "private upstream detail"}
+            if len(calls) == 3:
+                row = {"item_id": 7, "title": "private video"}
+                response = {"err_no": 0, "data": {"data": {"video_list": [row]}}}
+            return httpx.Response(200, request=httpx.Request("GET", url), json=response)
+
+        with patch.object(httpx.AsyncClient, "get", search):
+            self.assertEqual(self.client.post(probe, headers=self.b).json(), {"status": "unconfigured"})
+            self.assertEqual(calls, [])
+            denied = self.client.post(probe).raise_for_status()
+            self.assertEqual(denied.headers["cache-control"], "no-store")
+            self.assertEqual(denied.json(), {"status": "douyin_permission"})
+            ran = self.client.post(self.url + "/run", json={"sources": ["douyin"]}).raise_for_status()
+            self.assertEqual(ran.json()["results"]["douyin"]["status"], "douyin_permission")
+            self.assertNotIn("private", ran.text)
+            self.assertEqual(self.client.post(probe).json(), {"status": "ok", "received": 1})
+        self.assertEqual(calls, ["春天", TASK["keyword"], "春天"])
+        self.assertEqual(self.client.get(self.url + "/overview").json()["total"], 0)
 
     def test_preferences_are_private_and_used_by_collection(self):
         url = "/api/v1/settings"
@@ -959,6 +1033,12 @@ class Monitoring(unittest.TestCase):
             self.assertEqual(cfg.WEIBO_CLI_TOKEN.get_secret_value(), update["weibo"])
             self.assertEqual(cfg.XIAOHONGSHU_ACCESS_TOKEN.get_secret_value(), update["xiaohongshu"])
             self.assertIsNone(settings.ZHIHU_ACCESS_SECRET)
+            self.client.post(self.url + "/run", json={"sources": ["zhihu"]}).raise_for_status()
+            selected = fetch.await_args.args[3]
+            self.assertEqual(selected.ZHIHU_ACCESS_SECRET.get_secret_value(), update["zhihu"])
+            self.assertIsNone(selected.DOUYIN_DEVICE_ID)
+            self.assertIsNone(selected.WEIBO_CLI_TOKEN)
+            self.assertIsNone(selected.XIAOHONGSHU_ACCESS_TOKEN)
         self.client.patch(url, json={"zhihu":"updated"}).raise_for_status()
         self.assertFalse(self.client.get(url).json()["scheduled"])
         self.client.patch(url, json={"zhihu":None}).raise_for_status()

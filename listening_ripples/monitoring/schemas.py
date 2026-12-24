@@ -16,6 +16,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class CollectionRequest(Strict):
+    # Older clients send either no body or {} to run every configured source.
+    sources: list[Source] | None = Field(default=None, min_length=1, max_length=4)
+
+    @field_validator("sources")
+    @classmethod
+    def validate_selection(cls, value):
+        if value is None or len(value) != len(set(value)):
+            raise ValueError("Select one or more distinct sources")
+        return value
+
+
 class MonitorInput(Strict):
     keyword: str = Field(min_length=1, max_length=100, pattern=r"^[^\x00-\x1f]+$")
     sources: list[Source] = Field(min_length=1, max_length=4)

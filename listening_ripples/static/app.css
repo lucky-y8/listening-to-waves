@@ -520,6 +520,14 @@ dialog footer {margin-top:24px}
 dialog footer .primary {margin-left:auto}
 dialog h4 {font-size:13px;margin-block:16px 5px;overflow-wrap:anywhere}
 dialog [role=status]:not(:empty) {margin-top:12px}
+.collectionHead {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.collectionHead strong {font-size:15px;overflow-wrap:anywhere}
+.collectionHead button {flex:none}
+#collectSources .checks .source {padding-right:16px;overflow-wrap:anywhere}
+#collectSources .checks input {top:50%;transform:translateY(-50%)}
+#collectSources .checks label:has(:checked) {box-shadow:inset 0 0 0 1px var(--accent)}
+#collectSources .checks label:only-child {grid-column:1/-1}
+@media (max-width:420px) {#collectSources .checks {grid-template-columns:1fr}}
 .checks label {position:relative;flex:1;margin:0;padding:12px 11px;cursor:pointer;background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--control-border);border-radius:min(14px,var(--control-radius))}
 .checks .source {font-size:13px;gap:6px}
 .checks .platform {height:20px;width:20px;border-radius:5px}
@@ -563,6 +571,9 @@ body.waiting:not(:has(.confirmAction[open])):before {content:"";position:fixed;t
 .embeddingState small {display:block;margin-top:5px;color:var(--muted)}
 .embeddingCard .configButton {flex-shrink:0}
 #embeddingSettings .picker span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#douyinProbe {font-size:13px;margin:12px 0;overflow-wrap:anywhere}
+#douyinProbe p {margin:3px 0 6px}
+#douyinProbe .link {padding-inline:0}
 #embeddingSettings .probe {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;color:var(--muted)}
 #embeddingSettings .probe .link {padding-inline:0}
 #embeddingSettings .probe small {flex:1;min-width:150px}

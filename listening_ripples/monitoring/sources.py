@@ -99,6 +99,8 @@ async def douyin_page(client, keyword, cfg, cursor=0):
     ))
     if str(payload["err_no"]) in {"28001003", "28001008"} and access == token.value:
         token.expires = 0
+    if str(payload["err_no"]) == "28001018":
+        raise SourceError("douyin_permission")
     checked(payload["err_no"])
     page = payload["data"]["data"]
     rows = page["video_list"]
