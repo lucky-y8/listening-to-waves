@@ -39,6 +39,7 @@ async def lifespan(app: FastAPI):
     elif async_db.engine.dialect.name == "postgresql":
         # Fail startup if the database or the monitoring migration is unavailable.
         async with async_db.engine.connect() as connection:
+            await connection.exec_driver_sql("SELECT bucket, digest, remaining FROM registration_challenge LIMIT 0")
             await connection.exec_driver_sql("SELECT id FROM monitor LIMIT 0")
             await connection.exec_driver_sql("SELECT keyword_level, region, places, likes, comments, shares, favorites, interaction_at FROM mention LIMIT 0")
             await connection.exec_driver_sql("SELECT owner_id, semantic, embedding, inherit_server FROM account_settings LIMIT 0")

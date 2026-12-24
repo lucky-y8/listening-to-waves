@@ -7,6 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+
+if __package__:
+    from .registration_support import verified
+else:
+    from registration_support import verified
 from uuid import uuid4
 
 from cryptography.fernet import Fernet
@@ -104,7 +109,7 @@ class Workspace(unittest.TestCase):
         cls.tokens = {}
         for name in ["admin", "lead", "agent", "stranger"]:
             data = {"email": name + "@example.org", "password": "test-password"}
-            cls.client.post("/api/v1/users/register", json=data).raise_for_status()
+            cls.client.post("/api/v1/users/register", json=verified(cls.client, data)).raise_for_status()
             token = cls.client.post("/api/v1/users/login", json=data).json()["access_token"]
             cls.tokens[name] = {"Authorization": "Bearer " + token}
 
@@ -354,10 +359,32 @@ class Workspace(unittest.TestCase):
         self.call("/contract", {"order": "test", "active": False, "until": 2100000000}, method="PUT")
         self.upload(status=409)
 
+    def test_invitation_registration_rejects_public_and_replaced_codes(self):
+        from listening_ripples.users import verification
+
+        who = {"email": "second-invite@example.org", "password": "private-password"}
+        target = {"email": who["email"], "role": "agent"}
+        code = self.call("/invitations", target)["code"]
+        public = verified(self.client, who)
+        signup = API + "/invitations/signup"
+        self.call(signup, dict(code=code, **public), status=400)
+        with patch.object(verification, "now", return_value=verification.now() + 61):
+            invited = verified(self.client, who, invitation=code)
+            self.call("/api/v1/users/register", invited, status=400)
+            replacement = self.call("/invitations", target)["code"]
+            self.call(signup, dict(code=code, **invited), status=404)
+            self.call(signup, dict(code=replacement, **invited), status=400)
+        self.assertEqual(self.client.post("/api/v1/users/login", json=who).status_code, 401)
+
     def test_revocation(self):
         code = self.call("/invitations", {"email": "extra@example.org", "role": "agent"})["code"]
         who = {"email": "extra@example.org", "password": "extra-password"}
-        self.call(API + "/invitations/signup", dict(code=code, **who))
+        with patch.object(settings, "ALLOW_REGISTRATION", False):
+            self.call(API + "/invitations/signup", dict(code=code, **who), status=422)
+            self.call("/api/v1/users/registration-code", {"email": "wrong@example.org",
+                                                       "invitation_code": code}, status=404)
+            data = verified(self.client, who, invitation=code)
+            self.call(API + "/invitations/signup", dict(code=code, **data))
         token = self.client.post("/api/v1/users/login", json=who).json()
         self.tokens["extra"] = {"Authorization": "Bearer " + token["access_token"]}
         self.call(API + "/invitations/accept", {"code": code}, who="extra", status=404)
@@ -374,7 +401,7 @@ class Workspace(unittest.TestCase):
         from cryptography.hazmat.primitives.twofactor.totp import TOTP
 
         data = {"email": "mfa@example.org", "password": "temporary-password"}
-        self.client.post("/api/v1/users/register", json=data).raise_for_status()
+        self.client.post("/api/v1/users/register", json=verified(self.client, data)).raise_for_status()
         token = self.client.post("/api/v1/users/login", json=data).json()["access_token"]
         self.tokens["mfa"] = {"Authorization": "Bearer " + token}
         info = self.call(API + "/account/enroll", {}, who="mfa")

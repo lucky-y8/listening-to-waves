@@ -18,6 +18,7 @@ from listening_ripples.extensions.db_extension import Base
 
 # 导入所有模型（确保 Alembic 能检测到）
 from listening_ripples.models.users import User
+from listening_ripples.models.registration import RegistrationChallenge
 from listening_ripples.models.monitoring import Monitor, Mention, Alert
 from listening_ripples.business import models as business_models
 

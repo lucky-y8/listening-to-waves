@@ -11,6 +11,11 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+if __package__:
+    from .registration_support import verified
+else:
+    from registration_support import verified
+
 import httpx
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -47,7 +52,7 @@ class Monitoring(unittest.TestCase):
         cls.addClassCleanup(cls.client.__exit__, None, None, None)
         for name in ("a", "b"):
             body = dict(email=name + "@example.org", password="temporary-password")
-            r = cls.client.post("/api/v1/users/register", json=body)
+            r = cls.client.post("/api/v1/users/register", json=verified(cls.client, body))
             assert r.status_code == 201, r.text
             login = cls.client.post("/api/v1/users/login", json=body).json()
             setattr(cls, name, {"Authorization": "Bearer " + login["access_token"]})
@@ -77,10 +82,102 @@ class Monitoring(unittest.TestCase):
 
     def new_account(self, name):
         body = {"email": name + "@example.org", "password": "temporary-password"}
-        self.client.post("/api/v1/users/register", json=body).raise_for_status()
+        self.client.post("/api/v1/users/register", json=verified(self.client, body)).raise_for_status()
         login = self.client.post("/api/v1/users/login", json=body).raise_for_status().json()
         self.client.headers.update({"Authorization": "Bearer " + login["access_token"]})
         return login["user"]["id"]
+
+    def test_email_code_required_bound_and_consumed(self):
+        from listening_ripples.users import verification
+
+        account = {"email": "check-mail@example.org", "password": "account-password"}
+        url = "/api/v1/users/register"
+        for invalid in [account, dict(account, email_code="secret-invalid"), dict(account, email_code="000000")]:
+            res = self.client.post(url, json=invalid)
+            self.assertIn(res.status_code, (400, 422))
+            self.assertNotIn("account-password", res.text)
+            self.assertNotIn("secret-invalid", res.text)
+        with patch.object(verification.secrets, "randbelow", return_value=42):
+            data = verified(self.client, account, locale="zh")
+        self.assertEqual(data["email_code"], "000042")
+        with closing(sqlite3.connect(Path(tmp.name) / "test.db")) as conn:
+            record = conn.execute("SELECT * FROM registration_challenge WHERE bucket=?",
+                                  (verification.tag("email", account["email"]),)).fetchone()
+        self.assertNotIn(account["email"], record)
+        self.assertNotIn(data["email_code"], record)
+        wrong = self.client.post(url, json=dict(data, email="another-person@example.org"))
+        self.assertEqual(wrong.json()["detail"], "email_code_invalid")
+        self.assertEqual(self.client.post("/api/v1/users/login", json=account).status_code, 401)
+        created = self.client.post(url, json=data)
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertNotIn("email_code", created.json())
+        self.assertEqual(self.client.post(url, json=data).json()["detail"], "email_code_invalid")
+        self.client.post("/api/v1/users/login", json=account).raise_for_status()
+
+    def test_email_code_concurrent_requests_and_registration(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from listening_ripples.users import verification
+
+        address = {"email": "parallel@example.org"}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with patch.object(delivery, "smtp_ready", return_value=True), \
+                 patch.object(delivery, "deliver", new=AsyncMock(return_value="sent")) as send, \
+                 patch.object(verification.secrets, "randbelow", return_value=927):
+                responses = list(executor.map(
+                    lambda _: self.client.post("/api/v1/users/registration-code", json=address), range(2)
+                ))
+                self.assertEqual(sorted(r.status_code for r in responses), [202, 429])
+                send.assert_awaited_once()
+            body = dict(address, email_code="000927", password="account-password")
+            results = list(executor.map(
+                lambda _: self.client.post("/api/v1/users/register", json=body), range(2)
+            ))
+            self.assertEqual(sorted(r.status_code for r in results), [201, 400])
+
+    def test_email_code_delivery_closed_and_limits(self):
+        from listening_ripples.users import verification
+
+        url = "/api/v1/users/registration-code"
+        body = {"email": "rate@example.org"}
+        with patch.object(delivery, "deliver", new=AsyncMock(return_value="push_unreachable")) as send:
+            with patch.object(settings, "ALLOW_REGISTRATION", False):
+                self.assertEqual(self.client.post(url, json=body).status_code, 403)
+                res = self.client.post("/api/v1/users/register", json=dict(body, password="secret", email_code="123456"))
+                self.assertEqual(res.status_code, 403)
+            with patch.object(delivery, "smtp_ready", return_value=False):
+                self.assertEqual(self.client.post(url, json=body).status_code, 503)
+            send.assert_not_called()
+            with patch.object(delivery, "smtp_ready", return_value=True):
+                self.assertEqual(self.client.post(url, json=body).json()["detail"], "email_delivery_failed")
+                failed = send.await_args.args[-1].split("is ")[1][:6]
+                attempt = self.client.post("/api/v1/users/register", json=dict(body, password="secret", email_code=failed))
+                self.assertEqual(attempt.json()["detail"], "email_code_invalid")
+                retry = self.client.post(url, json=body)
+                self.assertEqual(retry.status_code, 429)
+                self.assertGreater(int(retry.headers["Retry-After"]), 0)
+                send.assert_awaited_once()
+                with patch.object(verification, "IP_LIMIT", 1):
+                    other = self.client.post(url, json={"email": "different@example.org"})
+                    self.assertEqual(other.status_code, 429)
+                    send.assert_awaited_once()
+
+    def test_email_code_expiry_attempts_and_resend(self):
+        from listening_ripples.users import verification
+
+        account = {"email": "expiry@example.org", "password": "account-password"}
+        url = "/api/v1/users/register"
+        with patch.object(verification, "now", return_value=verification.now()) as clock, \
+             patch.object(verification.secrets, "randbelow", side_effect=[123456, 234567, 345678]):
+            first = verified(self.client, account)
+            clock.return_value += 60
+            second = verified(self.client, account, locale="ja")
+            for _ in range(5):
+                self.assertEqual(self.client.post(url, json=first).status_code, 400)
+            self.assertEqual(self.client.post(url, json=second).status_code, 400)
+            clock.return_value += 60
+            third = verified(self.client, account)
+            clock.return_value += 600
+            self.assertEqual(self.client.post(url, json=third).json()["detail"], "email_code_invalid")
 
     def test_personal_only_defaults_never_draw_server_keys(self):
         from pydantic import HttpUrl

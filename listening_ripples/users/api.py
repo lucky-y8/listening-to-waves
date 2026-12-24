@@ -2,11 +2,11 @@ from asyncio import to_thread
 from sqlalchemy.exc import IntegrityError
 from datetime import timedelta
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from listening_ripples.users.schemas import (
-    UserCreate,
+    Registration,
     UserLogin,
     UserResponse,
     UserUpdate,
@@ -18,19 +18,30 @@ from listening_ripples.users.dependencies import get_db, get_current_active_user
 from listening_ripples.models.users import User
 from listening_ripples.config import settings
 from listening_ripples.business.identity import authenticate, revoke
+from listening_ripples.monitoring.preferences import PrivateRoute
+from . import verification
 
 # 创建路由器
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+registration = APIRouter(route_class=PrivateRoute)
+
+
+@registration.post("/registration-code", status_code=202)
+async def request_code(data: verification.CodeRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    return await verification.issue(db, data, request.client.host if request.client else "unknown")
+
+
+@registration.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(
-        user: UserCreate,
+        user: Registration,
         db: AsyncSession = Depends(get_db)
 ):
     """用户注册"""
     if not settings.registration_open:
         raise HTTPException(status_code=403, detail="registration_closed")
+    await verification.consume(db, user.email, user.email_code)
     # 检查邮箱是否已存在
     existing_user = await UserCRUD.get_user_by_email(db, email=user.email)
     if existing_user:
@@ -53,6 +64,9 @@ async def register_user(
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status_code=409, detail="duplicate_user") from None
+
+
+router.include_router(registration)
 
 
 @router.post("/login", response_model=Token)

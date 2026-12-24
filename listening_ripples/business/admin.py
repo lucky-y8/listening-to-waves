@@ -17,7 +17,8 @@ from listening_ripples.monitoring.preferences import (
     PrivateInput,
     PrivateRoute,
 )
-from listening_ripples.users.schemas import UserCreate
+from listening_ripples.users.schemas import Registration
+from listening_ripples.users.verification import check_invitation, consume
 from listening_ripples.users.security import get_password_hash
 
 from .core import (
@@ -141,8 +142,8 @@ class Accept(PrivateInput):
     code: str = Field(min_length=32, max_length=128)
 
 
-class Signup(Accept, UserCreate):
-    pass
+class Signup(Accept, Registration):
+    model_config = {"str_strip_whitespace": False}
 
 
 async def seats(db, p):
@@ -204,17 +205,8 @@ async def accept(data: Accept, db: DB, user: Owner):
 
 @router.post("/invitations/signup")
 async def signup(data: Signup, db: DB):
-    require(
-        await db.scalar(
-            select(Invitation.id).where(
-                Invitation.digest == fingerprint(data.code),
-                Invitation.email == data.email,
-                Invitation.expires > now(),
-            )
-        ),
-        "invitation_invalid",
-        404,
-    )
+    await check_invitation(db, data.email, data.code)
+    await consume(db, data.email, data.email_code, data.code)
     require(not await db.scalar(select(User.id).where(User.email == data.email)), "existing_account", 409)
     user = User(email=data.email, hashed_password=await asyncio.to_thread(get_password_hash, data.password))
     db.add(user)

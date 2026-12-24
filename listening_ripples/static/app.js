@@ -1,4 +1,5 @@
 import {confirmAction,enhanceControls} from './controls.js'
+import {bindVerification,mailNotice,verificationField} from './registration.js'
 import {pipelineCheck} from './checks.js'
 import {discussion,rowFeedback} from './discussion.js'
 import {preferences} from './preferences.js'
@@ -67,6 +68,11 @@ function toast(msg) {
   timer=setTimeout(()=>$('toast').hidden=true,5000)
 }
 function error(e) {
+  if(e.message==='email_code_invalid'&&$('signupCode')){
+    mailNotice(e.message,true)
+    $('signupCode').select()
+    return
+  }
   toast(t(e instanceof SyntaxError?'invalid':e.message?.match(/^[a-z_]+$/i)?e.message:'failed'))
 }
 function logout() {
@@ -94,6 +100,12 @@ async function api(url,method='GET',payload,blob=false) {
       if(otp){otp.parentElement.hidden=false;otp.focus()}
       throw Error('otp')
     }
+    if(['email_code_invalid','email_code_limit','email_unavailable','email_delivery_failed','registration_closed'].includes(detail)){
+      const error=new Error(detail)
+      error.retryAfter=Number(r.headers.get('Retry-After'))||0
+      throw error
+    }
+    if(detail==='invalid_settings'&&(url.startsWith('/api/v1/users/')||url.endsWith('/invitations/signup')))throw Error('invalid')
     if(['login_cooldown','invitation_invalid','existing_account','source_not_approved','watch_limit','item_limit','project_paused','already_linked','mfa_required'].includes(detail))throw Error(detail)
     if(['busy','source_mismatch','invalid_settings','config_key_missing','config_key_invalid','model_offline','test_cooldown','cloud_unavailable','llm_key_required','embedding_failed','embedding_key_required','embedding_required'].includes(detail)) throw Error(detail)
     if(r.status===422) throw Error('invalid')
@@ -104,17 +116,18 @@ async function api(url,method='GET',payload,blob=false) {
   if(r.status===204) return
   return blob?r.blob():r.json()
 }
-function auth() {
+function auth(draft) {
   delete root.dataset.chart
   document.documentElement.lang=lang
   document.title=t('brand')+' · '+t(register?'register':'login')
   root.innerHTML=`<main class="auth">
     <section class="hero">${brand()}<div><h1>${t('motto')}</h1><p>${t('intro')}</p></div>${waves()}<small>LISTENING TO WAVES</small></section>
     <section class="signin"><div class="authTools">${paletteButton()}${themeButton()}${languages()}</div>
-      <form id="auth"><h2>${t(register?'register':'welcome')}</h2><p>${t(register?'registerHint':'loginHint')}</p>
+      <form id="auth"><h2>${t(register?'register':'welcome')}</h2><p>${t(invited?'invitedSignupHint':register?'registerHint':'loginHint')}</p>
         <label>${t('email')}<input type="email" name="email" autocomplete="username" required placeholder="you@example.com"></label>
+        ${invited?`<label>${t('invitation')}<input name="invite" required minlength="32" maxlength="128" autocomplete="off"></label>`:''}
+        ${register?verificationField():''}
         <label>${t('password')}<input type="password" name="password" required minlength="6" autocomplete="${register?'new-password':'current-password'}" placeholder="${register?t('passwordHint'):'••••••••'}"></label>
-        ${invited?`<label>${t('invitation')}<input name="invite" required autocomplete="off"></label>`:''}
         ${!register?`<label ${needsOtp?'':'hidden'}>${t('otp')}<input type="text" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>`:''}
         <button class="primary">${t(register?'register':'login')}${icon('arrow')}</button>
         ${registration?`<footer>${t(register?'existing':'newUser')}${btn('switch',register?'login':'register',null,'link')}</footer>`:''}
@@ -123,6 +136,8 @@ function auth() {
       ${repositoryLink()}
     </section></main>`
   enhanceControls(root)
+  if(draft)for(const [name,value] of draft)$('auth').elements.namedItem(name).value=value
+  bindVerification($('auth'),api,handle)
   bindHeatmap(root)
 }
 function reset(next='overview') {
@@ -496,9 +511,10 @@ async function submit(form) {
   if(form.id==='auth') {
     const body=Object.fromEntries(fields)
     if(invited){
-      await api('/api/v2/invitations/signup','POST',{email:body.email,password:body.password,code:body.invite})
+      await api('/api/v2/invitations/signup','POST',{email:body.email,password:body.password,code:body.invite.trim(),email_code:body.email_code})
       delete body.invite
     }else if(register) await api('/api/v1/users/register','POST',body)
+    delete body.email_code
     if(!body.code)delete body.code
     const r=await api('/api/v1/users/login','POST',body)
     sessionStorage.setItem('waves.auth',r.access_token)
@@ -560,10 +576,7 @@ document.addEventListener('change',e=>{
     const modelName=$('modelName')?.value
     setLang(value)
     if(user&&list) render()
-    else auth()
-    if(form?.id==='auth' && $('auth')){
-      for(const [field,v] of draft) $('auth').elements.namedItem(field).value=v
-    }
+    else auth(form?.id==='auth'?draft:null)
     if(form?.id==='preferences' && $('preferences')){
       $('engine').value=draft.get('engine')
       $('engine').dispatchEvent(new Event('change',{bubbles:true}))

@@ -21,6 +21,13 @@ class UserCreate(UserBase):
         return value
 
 
+class Registration(UserCreate):
+    """Only the public API needs a code. Administrator provisioning uses UserCreate."""
+    email_code: str = Field(pattern=r"^[0-9]{6}$", strict=True, repr=False)
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+
 class UserUpdate(BaseModel):
     """用户更新模型"""
     name: Optional[str] = None

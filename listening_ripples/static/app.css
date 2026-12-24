@@ -132,6 +132,12 @@ form label {margin:17px 0 7px}
 .signin p {margin:7px 0 32px}
 .signin form {width:100%;max-width:365px}
 .signin .primary,#upload .primary {width:100%;min-height:46px;margin-top:22px;font-size:15px}
+.verificationRow {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:stretch}
+#signupCode {margin-top:0;letter-spacing:.2em;font:600 16px var(--digits)}
+.verificationRow button {min-width:110px;color:var(--accent);padding-inline:12px}
+.verificationRow button:disabled {opacity:.75;color:var(--secondary)}
+#mailNote {display:block;line-height:1.5;margin-top:7px}
+#mailNote.mailError {color:var(--red)}
 .signin form>.link {display:flex;margin-inline:auto}
 .signin footer {justify-content:center;color:var(--muted);margin-top:20px;gap:0}
 .repository {display:flex;align-items:center;gap:9px;min-height:44px;padding:0 12px;font-size:13px;color:var(--secondary);border-radius:var(--control-radius)}
